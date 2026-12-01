@@ -1556,6 +1556,22 @@ Richiesta dell'owner del 2026-11-27: pubblicare la **2.0.0** sul codice della 1.
 | **M32-S3** | `Specifications.md` 1.13: intestazione, registro delle revisioni e riga ADR-0070 di C.4                                                                                                                                                                       | fatta (2026-11-27) |
 | **M32-S4** | Rilascio **2.0.1**, sola documentazione: spec 1.14 con le prove manuali del 2026-11-27, Flatpak, Snap e macOS Intel fuori dalle prove, note in ADR-0005 e ADR-0027; CHANGELOG, `info.version`, Compose, pentest-scope, `task ci`, tag                         | fatta (2026-11-27) |
 
+## 13-sexvicies. M33 — Esplora file (cartelle nascoste, trascinamento, icone) e vista Kanban
+
+Richiesta dell'owner del 2026-12-01: quattro evolutive progettate e approvate in un piano a fasi: cartelle nascoste per nome con un pulsante a sinistra dell'ordinamento, riscontro del trascinamento nell'albero, icone personalizzate offline (Material Icons e Font Awesome Free) e «Aggiungi Kanban» sul modello di action-kanban. Decisioni: [ADR-0071](adr/0071-icone-personalizzate-e-cartelle-nascoste.md) e [ADR-0072](adr/0072-vista-kanban-delle-basi.md), proposte, da recepire nello spec dall'owner.
+
+**Stato (2026-12-01): M33-S1…S5 fatte e committate per sessione, rilasciate come 2.1.0 (tag `v2.1.0`). `task ci` sull'albero del rilascio: tutti i passi verdi tranne due test di tempi di moduli non toccati in `test-ts`, falliti con la macchina sotto carico e passati da soli (dettagli nel CHANGELOG della 2.1.0). Prove manuali con `task run-desktop` da fare.**
+
+| Sessione   | Contenuto                                                                                                                                                                                                                                                         | Stato              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| **M33-S1** | Cartelle nascoste per nome (`hiddenFolders` di `editor.json`: nome esatto, `startsWith::`, `endsWith::`, sensibili al maiuscolo), solo nell'albero; pulsante a occhio a sinistra dell'ordinamento e comando; stato del pulsante e ordinamento in `workspace.json` | fatta (2026-12-01) |
+| **M33-S2** | Trascinamento nell'albero: un rilascio sposta una volta sola (correzione), destinazione evidenziata, rilasci non validi rifiutati con un'indicazione, apertura e scorrimento automatici                                                                           | fatta (2026-12-01) |
+| **M33-S3** | Icone personalizzate di file e cartelle in `.clarae/icons.json`, cataloghi offline Material Icons Outlined e Font Awesome Free solid/regular, selettore dal menu contestuale; ADR-0071                                                                            | fatta (2026-12-01) |
+| **M33-S4** | Vista `kanban` delle basi e «Aggiungi Kanban»: card con chevron della priorità, chip, anello dell'età e binario della scadenza; `BasesAPI.UpdateProperties`; ADR-0072                                                                                             | fatta (2026-12-01) |
+| **M33-S5** | Rilascio **2.1.0**: CHANGELOG, `info.version` di `api/openapi.yaml` con gli stub rigenerati, Compose, pentest-scope, questa sezione, `task ci`, tag                                                                                                               | fatta (2026-12-01) |
+
+Rischi e sospesi: un rename fatto fuori dall'app o arrivato dalla sincronizzazione non sposta le icone (come i segnalibri); le opzioni del Kanban si cambiano solo dall'editor YAML; mancano il riordino delle colonne trascinandole, «Aggiungi vista Kanban» a una base esistente e il blocco delle regole delle cartelle nascoste dal Config Profile.
+
 ## 14. Trasversale: test e verifica
 
 | Livello            | Strumento                                                                         | Dove                                                       |

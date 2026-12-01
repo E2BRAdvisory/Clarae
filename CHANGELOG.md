@@ -6,6 +6,39 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-01
+
+Quattro evolutive dell'esplora file e delle basi (M33), desktop e workbench web: cartelle nascoste per nome, trascinamento più chiaro (con una correzione), icone personalizzate offline e vista Kanban. Nessuna migrazione del database e nessun cambiamento del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.1.0 lavorano con client e cloud 2.0.x. Decisioni: [ADR-0071](docs/adr/0071-icone-personalizzate-e-cartelle-nascoste.md) e [ADR-0072](docs/adr/0072-vista-kanban-delle-basi.md), **proposte**, da recepire in `Specifications.md` dall'owner (§2.2.1, §3.4.6, basi, C.4).
+
+### Novità
+
+- **Cartelle nascoste per nome** nell'esplora file: regole in Impostazioni › File e link (una per riga: nome esatto come `_Library`, `startsWith::_`, `endsWith::Excalidraw`; maiuscole e minuscole contano), salvate in `.clarae/editor.json` e quindi sincronizzate. Valgono solo per l'albero: ricerca, link, grafo, indice e sincronizzazione vedono tutto. Il **pulsante a occhio a sinistra del menu di ordinamento** (e il comando «Mostra/nascondi le cartelle nascoste») le mostra attenuate; il suo stato e l'ordinamento dell'albero restano per vault e per dispositivo.
+- **Trascinamento nell'albero**: la cartella di destinazione è evidenziata con il suo contenuto, un'indicazione accanto al puntatore dice dove va l'elemento o perché non può (una cartella dentro sé stessa o una sua sottocartella, un nome già presente), una cartella chiusa si apre dopo un attimo e l'albero scorre vicino ai bordi. Lo spostamento avviene solo dopo la conferma del core.
+- **Icone personalizzate di file e cartelle**: «Cambia icona…» e «Rimuovi icona» nel menu contestuale aprono un selettore con ricerca fra Material Icons Outlined (2140) e Font Awesome Free piene (1422) e a contorno (169). L'icona compare nell'albero, nel quick switcher e nei segnalibri e segue rinomine e cancellazioni fatte dall'app. Le icone sono parte dell'app (nessuna richiesta di rete); l'associazione è il nuovo file sincronizzato `.clarae/icons.json`.
+- **Vista Kanban delle basi** e **«Aggiungi Kanban»** (menu contestuale e palette): un file `.base` con una vista `kanban`, colonne dai valori di `status` e una card per nota. Trascinare una card scrive stato, data del cambio (`status_changed`) e posizione (`order`) nel frontmatter in una sola scrittura, senza sovrascrivere una nota cambiata nel frattempo. La card ha il chevron della priorità (cliccabile per cambiarla), i chip dei campi scelti, l'anello dei giorni nella colonna e il binario della scadenza; filtro per priorità, Alt+←/→ da tastiera. Le opzioni si scrivono nella chiave `kanban` della vista ([ADR-0072](docs/adr/0072-vista-kanban-delle-basi.md)).
+
+### Correzioni
+
+- Esplora file: rilasciare un elemento su una cartella lo spostava anche nella radice del vault (un secondo spostamento, con errore), e rilasciarlo su un file lo spostava nella radice. Ora un rilascio sposta una volta sola, nella cartella giusta.
+
+### Compatibilità
+
+- `.clarae/icons.json` è un file di configurazione nuovo, sincronizzato: un client 2.0.x lo sincronizza ma non mostra le icone. Una vista `kanban` in un client 2.0.x (o in un'altra applicazione) appare come tipo di vista non supportato; le altre viste della base restano usabili.
+- La board scrive le proprietà `status`, `priority`, `status_changed` e `order` delle note che seleziona (nomi cambiabili nelle opzioni): restringere i filtri della base se hanno un altro significato.
+
+### Contratti
+
+- `api/openapi.yaml`: `info.version` a 2.1.0 (stub rigenerati); nessuna operazione nuova né cambiata.
+- Binding del core (desktop e WebAssembly): `BasesAPI.UpdateProperties` e `BasesAPI.NewKanbanContent`; `icons.json` nell'elenco dei file di configurazione ammessi.
+
+### Dipendenze
+
+- `@fortawesome/free-solid-svg-icons` e `@fortawesome/free-regular-svg-icons` 7.3.1 (devDependency: solo i dati SVG finiscono nell'app, generati da `scripts/gen-icon-catalog.mjs`). Attribuzioni di Material Icons (Apache 2.0) e Font Awesome Free (icone CC BY 4.0) in Impostazioni › Licenze.
+
+### Verificato
+
+Sull'albero della 2.1.0, nel giro di `task ci`: `lint`, `vet-windows`, `vet-linux`, typecheck, `vuln`, `wailsjs` e `test-go` verdi. `test-ts` si è fermato su due test di tempi di moduli che M33 non tocca (`workspace/marpNotesTabSwitch.test.tsx`, un'attesa di 4 s, ed `editor/live/fidelity/perf.test.ts`, 46,8 s contro 15 s) con la macchina sotto carico per processi esterni (load average fino a 85): 2848 test passati, 46 saltati. Rilanciati da soli a carico più basso sono passati entrambi. I passi seguenti, eseguiti uno per uno, sono verdi: `conformance`, `test-wasm`, `test-core`, `web-budget` (workbench: iniziale 2085 kB su 2500), `task parity` e `check-gen`. In più, gli e2e Playwright `explorer.spec.ts` e `kanban.spec.ts` sono verdi su desktop-mock e sul core WebAssembly. Le prove manuali sull'app reale (`task run-desktop`) restano da fare.
+
 ## [2.0.1] - 2026-11-27
 
 Sola documentazione sul codice della 2.0.0: lo spec passa dalla 1.12 alla 1.14 e le prove manuali dell'owner del 2026-11-27 sono registrate. Nessun cambiamento del prodotto, del protocollo, delle API né del database: client e cloud 2.0.1 lavorano con client e cloud 2.0.0 e 1.8.x.
