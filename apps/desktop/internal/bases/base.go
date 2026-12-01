@@ -35,6 +35,8 @@ type View struct {
 	Summaries map[string]string
 	Supported bool
 	Notice    string
+	// Kanban holds the options of a view of type kanban (nil for the other types).
+	Kanban *KanbanOptions
 }
 
 // Base is a parsed ".base" file.
@@ -48,7 +50,7 @@ type Base struct {
 }
 
 // SupportedViewTypes are the view types this implementation renders.
-var SupportedViewTypes = map[string]bool{"table": true, "cards": true}
+var SupportedViewTypes = map[string]bool{"table": true, "cards": true, "kanban": true}
 
 // Parse reads a .base document. It never fails on unsupported constructs: they
 // are reported in Base.Notices / View.Notice. An error is returned only when
@@ -144,6 +146,13 @@ func (b *Base) parseView(i int, raw any) View {
 	if g, ok := vm["groupBy"].(map[string]any); ok {
 		if p, _ := g["property"].(string); p != "" {
 			v.GroupBy = &SortSpec{Property: p, Direction: normDir(g["direction"])}
+		}
+	}
+	if v.Type == "kanban" {
+		k := parseKanban(vm["kanban"])
+		v.Kanban = &k
+		if v.GroupBy == nil {
+			v.GroupBy = &SortSpec{Property: KanbanStatus, Direction: "ASC"}
 		}
 	}
 	switch l := vm["limit"].(type) {

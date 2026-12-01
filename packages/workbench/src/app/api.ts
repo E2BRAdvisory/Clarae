@@ -322,7 +322,16 @@ export const api = {
       expectedHash: string,
     ): Promise<WriteResult> =>
       BasesAPI.UpdateProperty(vaultId, notePath, key, JSON.stringify(value), expectedHash),
+    /** Several properties of a note in one write; a null value removes the property (ADR-0072). */
+    updateProperties: (
+      vaultId: string,
+      notePath: string,
+      props: Record<string, unknown>,
+      expectedHash: string,
+    ): Promise<WriteResult> =>
+      BasesAPI.UpdateProperties(vaultId, notePath, JSON.stringify(props), expectedHash),
     newContent: (folder: string): Promise<string> => BasesAPI.NewBaseContent(folder),
+    newKanbanContent: (folder: string): Promise<string> => BasesAPI.NewKanbanContent(folder),
   },
   properties: {
     keys: (vaultId: string): Promise<PropertyKey[]> => PropertiesAPI.Keys(vaultId),

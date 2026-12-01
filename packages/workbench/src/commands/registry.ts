@@ -17,7 +17,7 @@ import { dialog } from '../ui/dialogs';
 import { newCanvas } from '../canvas/commands';
 import { openGraph, openGraph3D, openLocalGraph, toggleGraph3D } from '../graph/commands';
 import { canCenterGraph } from '../graph/paths';
-import { newBase } from '../bases/commands';
+import { newBase, newKanban } from '../bases/commands';
 import { insertDrawing, newDrawing } from '../drawing/commands';
 import { sceneCommands, toolCommands } from '../drawing/sceneCommands';
 import { infoOf, useSync } from '../state/sync';
@@ -343,6 +343,14 @@ export const commands: Command[] = [
     defaults: [],
     enabled: () => canWrite(),
     run: () => guard(newBase()),
+  },
+  {
+    id: 'bases:new-kanban',
+    group: 'file',
+    feature: 'bases.kanban',
+    defaults: [],
+    enabled: () => canWrite(),
+    run: () => guard(newKanban()),
   },
   {
     id: 'drawing:insert',

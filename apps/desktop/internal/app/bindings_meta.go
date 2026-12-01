@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -354,6 +355,52 @@ func (p *PropertiesAPI) Update(vaultID, notePath, key, valueJSON, expectedHash s
 	out, err := properties.Set(cur.Data, key, value)
 	if err != nil {
 		return WriteResult{}, fmt.Errorf("invalid: %w", err)
+	}
+	c, err := ov.FS.WriteFile(notePath, out, cur.Hash, false)
+	if err != nil {
+		return WriteResult{}, bindingError(err)
+	}
+	_ = ov.Indexer.Update(context.Background(), []string{c.Path})
+	return WriteResult{Path: c.Path, Hash: c.Hash, Size: c.Size}, nil
+}
+
+// updateMany sets (or, with a nil value, removes) several properties of a note in one hash-guarded
+// write, in key order; each value is coerced like Update's.
+func (p *PropertiesAPI) updateMany(vaultID, notePath string, props map[string]any, expectedHash string) (WriteResult, error) {
+	if err := p.app.writable(vaultID); err != nil {
+		return WriteResult{}, err
+	}
+	ov, err := p.app.vault(vaultID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	cur, err := ov.FS.ReadFile(notePath)
+	if err != nil {
+		return WriteResult{}, bindingError(err)
+	}
+	if expectedHash != "" && cur.Hash != expectedHash {
+		return WriteResult{}, bindingError(vault.ErrHashMismatch)
+	}
+	keys := make([]string, 0, len(props))
+	for k := range props {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	schema := p.schema(ov)
+	out := cur.Data
+	for _, key := range keys {
+		raw := props[key]
+		if raw == nil {
+			out, err = properties.Delete(out, key)
+		} else {
+			var value any
+			if value, err = properties.Coerce(schema.KindFor(key, raw), raw); err == nil {
+				out, err = properties.Set(out, key, value)
+			}
+		}
+		if err != nil {
+			return WriteResult{}, fmt.Errorf("invalid: %s: %w", key, err)
+		}
 	}
 	c, err := ov.FS.WriteFile(notePath, out, cur.Hash, false)
 	if err != nil {

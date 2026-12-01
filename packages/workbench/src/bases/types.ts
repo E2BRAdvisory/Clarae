@@ -29,9 +29,25 @@ export interface BaseGroup {
   count: number;
 }
 
+/** The options of a kanban view (ADR-0072); mirrors bases.KanbanOptions in Go. */
+export interface KanbanOptions {
+  columns: string[];
+  priority: string;
+  due: string;
+  statusChanged: string;
+  order: string;
+  meta: string[];
+  dueWarnDays: number;
+  doneColumns: string[];
+  doneCutoffDays: number;
+}
+
 export interface BaseResult {
   view: string;
   type: string;
+  /** The property the rows are grouped by. */
+  groupBy?: string;
+  kanban?: KanbanOptions;
   columns: BaseColumn[];
   rows: BaseRow[];
   groups: BaseGroup[];
@@ -64,6 +80,7 @@ export interface BaseViewInfo {
   limit: number;
   filters: BaseChip[];
   baseFilters: BaseChip[];
+  kanban?: KanbanOptions | null;
 }
 
 export interface BaseFormula {
@@ -93,4 +110,5 @@ export interface ViewPatch {
   renameView?: string;
   setDisplayFor?: string;
   displayName?: string;
+  kanban?: KanbanOptions;
 }

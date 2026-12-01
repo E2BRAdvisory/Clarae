@@ -1030,6 +1030,7 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
     hashOf,
     updateProperty: (id, path, key, valueJSON, hash) =>
       PropertiesAPI.Update(id, path, key, valueJSON, hash),
+    removeProperty: (id, path, key, hash) => PropertiesAPI.Remove(id, path, key, hash),
   });
 
   const SettingsAPI = {

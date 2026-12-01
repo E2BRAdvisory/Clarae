@@ -19,6 +19,7 @@ import {
   toggleSort,
 } from './model';
 import { useBase, type BaseState } from './useBase';
+import { KanbanView } from './kanban/KanbanView';
 import type { BaseCell, BaseColumn, BaseInfo, BaseResult, BaseRow, BaseViewInfo } from './types';
 import './bases.css';
 import { Icon } from '../shell/icons';
@@ -443,7 +444,13 @@ function BaseBody(props: BodyProps) {
   return (
     <>
       {!embedded && <Notices items={result.notices} />}
-      {view.type === 'cards' ? <BaseCards {...props} /> : <BaseTable {...props} />}
+      {view.type === 'kanban' && result.kanban ? (
+        <KanbanView state={state} readOnly={props.readOnly} />
+      ) : view.type === 'cards' ? (
+        <BaseCards {...props} />
+      ) : (
+        <BaseTable {...props} />
+      )}
       <div className="base-footer muted">
         {t('bases.count', { shown: result.rows.length, total: result.total })}
       </div>
@@ -482,7 +489,10 @@ export function BaseView({ vaultId, path }: { vaultId: string; path: string }) {
         )}
         {info && view?.supported && (
           <>
-            <ColumnChooser vaultId={vaultId} view={view} info={info} state={state} />
+            {/* A kanban card shows a fixed set of properties: no column chooser. */}
+            {view.type !== 'kanban' && (
+              <ColumnChooser vaultId={vaultId} view={view} info={info} state={state} />
+            )}
             {!readOnly && state.result && (
               <GroupBy view={view} state={state} columns={state.result.columns} />
             )}

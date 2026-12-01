@@ -4,6 +4,8 @@
 
 /** A file or folder dragged from the file explorer (the vault path): onto a folder, or into a drawing. */
 export const DRAG_PATH = 'application/x-clarae-path';
+/** A card of a kanban view (bases/kanban), dragged between or inside its columns. */
+export const DRAG_CARD = 'application/x-clarae-kanban-card';
 /** A tab dragged within the tab bar (the tab id). */
 export const DRAG_TAB = 'application/x-clarae-tab';
 /** A bookmark dragged within the bookmarks panel (its key). */

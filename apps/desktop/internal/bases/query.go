@@ -51,6 +51,10 @@ type Result struct {
 	Total     int      `json:"total"` // rows matching before "limit"
 	Summaries []Cell   `json:"summaries"`
 	Notices   []string `json:"notices"`
+	// GroupBy is the property the rows are grouped by ("" without groups).
+	GroupBy string `json:"groupBy,omitempty"`
+	// Kanban holds the options of a kanban view (ADR-0072).
+	Kanban *KanbanOptions `json:"kanban,omitempty"`
 }
 
 // RunOptions tunes a query.
@@ -129,6 +133,14 @@ func (b *Base) run(ctx context.Context, budget *runBudget, notes []*Note, viewIn
 	if len(order) == 0 {
 		order = []string{"file.name"}
 	}
+	if v.GroupBy != nil {
+		res.GroupBy = v.GroupBy.Property
+	}
+	if v.Kanban != nil {
+		// A card shows a fixed set of properties, whatever the view's "order" says.
+		order = v.Kanban.properties(v.GroupBy.Property)
+		res.Kanban = v.Kanban
+	}
 	b.sortRows(rows, v, budget)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -178,6 +190,13 @@ func (b *Base) run(ctx context.Context, budget *runBudget, notes []*Note, viewIn
 // stop and the order is left as it is.
 func (b *Base) sortRows(rows []*rowCtx, v View, budget *runBudget) {
 	specs := v.Sort
+	if len(specs) == 0 && v.Kanban != nil {
+		// The cards of a column follow their position, then their name.
+		if v.Kanban.Order != "" {
+			specs = append(specs, SortSpec{Property: v.Kanban.Order, Direction: "ASC"})
+		}
+		specs = append(specs, SortSpec{Property: "file.name", Direction: "ASC"})
+	}
 	for _, r := range rows {
 		r.keys = make([]any, len(specs))
 		r.cost = 1

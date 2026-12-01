@@ -31,6 +31,8 @@ type ViewInfo struct {
 	Limit       int              `json:"limit"`
 	Filters     []bases.Chip     `json:"filters"`
 	BaseFilters []bases.Chip     `json:"baseFilters"`
+	// Kanban holds the options of a kanban view (ADR-0072), nil for the other types.
+	Kanban *bases.KanbanOptions `json:"kanban"`
 }
 
 // FormulaInfo is a named formula of a base.
@@ -101,7 +103,7 @@ func (b *BasesAPI) Load(vaultID, basePath string) (BaseInfo, error) {
 		vi := ViewInfo{
 			Name: v.Name, Type: v.Type, Supported: v.Supported, Notice: v.Notice,
 			Order: v.Order, Sort: v.Sort, GroupBy: v.GroupBy, Limit: v.Limit,
-			Filters: v.Filters.Chips(), BaseFilters: baseChips,
+			Filters: v.Filters.Chips(), BaseFilters: baseChips, Kanban: v.Kanban,
 		}
 		if vi.Order == nil {
 			vi.Order = []string{}
@@ -220,6 +222,39 @@ func (b *BasesAPI) UpdateProperty(vaultID, notePath, key, valueJSON, expectedHas
 		return WriteResult{}, errors.New("invalid: only Markdown notes have properties")
 	}
 	return NewPropertiesAPI(b.app).Update(vaultID, notePath, strings.TrimPrefix(key, "note."), valueJSON, expectedHash)
+}
+
+// UpdateProperties sets several frontmatter properties of a note in one write (a kanban card moved to
+// another column changes its status and the date of the change together, ADR-0072). propsJSON is a
+// JSON object key -> value; a null value removes the property. Same guard as UpdateProperty.
+func (b *BasesAPI) UpdateProperties(vaultID, notePath, propsJSON, expectedHash string) (WriteResult, error) {
+	if !strings.HasSuffix(strings.ToLower(notePath), ".md") {
+		return WriteResult{}, errors.New("invalid: only Markdown notes have properties")
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(propsJSON), &raw); err != nil {
+		return WriteResult{}, fmt.Errorf("invalid: properties are not a JSON object: %w", err)
+	}
+	if len(raw) == 0 {
+		return WriteResult{}, errors.New("invalid: no property to set")
+	}
+	props := make(map[string]any, len(raw))
+	for key, val := range raw {
+		if key == "" || strings.HasPrefix(key, "file.") || strings.HasPrefix(key, "formula.") {
+			return WriteResult{}, errors.New("invalid: only note properties can be edited")
+		}
+		var v any
+		if err := json.Unmarshal(val, &v); err != nil {
+			return WriteResult{}, fmt.Errorf("invalid: value of %q is not JSON: %w", key, err)
+		}
+		props[strings.TrimPrefix(key, "note.")] = v
+	}
+	return NewPropertiesAPI(b.app).updateMany(vaultID, notePath, props, expectedHash)
+}
+
+// NewKanbanContent returns the text of a new base with a kanban view of the notes of folder.
+func (b *BasesAPI) NewKanbanContent(folder string) string {
+	return string(bases.NewKanban(folder))
 }
 
 // NewBaseContent returns the text of a new minimal base listing the notes of folder.

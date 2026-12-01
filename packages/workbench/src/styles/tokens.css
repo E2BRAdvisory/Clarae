@@ -58,6 +58,21 @@
   --presence-7-fg: var(--brand-white);
   --presence-8: #92400e;
   --presence-8-fg: var(--brand-white);
+
+  /* The kanban view of the bases (ADR-0072): marks that are not text, 3:1 on --bg and --bg-secondary
+     (tokens.contrast.test.ts). The priority chevron (high red, medium orange, low blue), the aging ring
+     from cold to red (age-0…4) and the due-date rail (soon, imminent, overdue). */
+  --kanban-high: #b91c1c;
+  --kanban-medium: #c2410c;
+  --kanban-low: #1d4ed8;
+  --kanban-age-0: #1d4ed8;
+  --kanban-age-1: #0f766e;
+  --kanban-age-2: #a16207;
+  --kanban-age-3: #c2410c;
+  --kanban-age-4: #b91c1c;
+  --kanban-due-soon: #a16207;
+  --kanban-due-imminent: #c2410c;
+  --kanban-due-overdue: #b91c1c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -91,6 +106,17 @@
     --presence-7-fg: var(--brand-navy);
     --presence-8: #fde047;
     --presence-8-fg: var(--brand-navy);
+    --kanban-high: #fca5a5;
+    --kanban-medium: #fdba74;
+    --kanban-low: #93c5fd;
+    --kanban-age-0: #93c5fd;
+    --kanban-age-1: #5eead4;
+    --kanban-age-2: #fde047;
+    --kanban-age-3: #fdba74;
+    --kanban-age-4: #fca5a5;
+    --kanban-due-soon: #fde047;
+    --kanban-due-imminent: #fdba74;
+    --kanban-due-overdue: #fca5a5;
   }
 }
 
@@ -124,6 +150,17 @@
   --presence-7-fg: var(--brand-navy);
   --presence-8: #fde047;
   --presence-8-fg: var(--brand-navy);
+  --kanban-high: #fca5a5;
+  --kanban-medium: #fdba74;
+  --kanban-low: #93c5fd;
+  --kanban-age-0: #93c5fd;
+  --kanban-age-1: #5eead4;
+  --kanban-age-2: #fde047;
+  --kanban-age-3: #fdba74;
+  --kanban-age-4: #fca5a5;
+  --kanban-due-soon: #fde047;
+  --kanban-due-imminent: #fdba74;
+  --kanban-due-overdue: #fca5a5;
 }
 
 /* The shared tokens of @clarae/ui (--nd-*, ADR-0043) with the workbench's values, so the nd-*

@@ -1,0 +1,202 @@
+/* The kanban view of the bases (ADR-0072). Colours only from tokens (styles/tokens.css, --kanban-*). */
+.kanban {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.kanban-toolbar {
+  display: flex;
+  gap: 4px;
+}
+.kanban-toolbar button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.kanban-board {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.kanban-lane {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.kanban-lane.drop {
+  border-color: var(--accent-bright);
+}
+.kanban-lane__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 4px;
+  font-weight: 600;
+}
+.kanban-lane__count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-weight: normal;
+  font-size: 12px;
+}
+.kanban-lane__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 8px 10px;
+  min-height: 48px;
+  overflow-y: auto;
+}
+.kanban-insert {
+  height: 3px;
+  margin: -2px 0 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-bright);
+}
+.kanban-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.kanban-card:hover {
+  border-color: var(--text-faint);
+}
+.kanban-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.kanban-card__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.kanban-card__title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kanban-chevron {
+  flex: none;
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.kanban-chevron svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.kanban-chevron.p-high,
+.kanban-toolbar .p-high[aria-pressed='true'] {
+  color: var(--kanban-high);
+}
+.kanban-chevron.p-medium,
+.kanban-toolbar .p-medium[aria-pressed='true'] {
+  color: var(--kanban-medium);
+}
+.kanban-chevron.p-low,
+.kanban-toolbar .p-low[aria-pressed='true'] {
+  color: var(--kanban-low);
+}
+.kanban-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.kanban-chip {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.kanban-ring {
+  flex: none;
+  display: inline-flex;
+}
+.kanban-ring svg {
+  fill: none;
+  stroke-width: 2.5;
+}
+.kanban-ring .track {
+  stroke: var(--border);
+}
+.kanban-ring .arc {
+  stroke-linecap: round;
+}
+.kanban-ring.level-0 .arc {
+  stroke: var(--kanban-age-0);
+}
+.kanban-ring.level-1 .arc {
+  stroke: var(--kanban-age-1);
+}
+.kanban-ring.level-2 .arc {
+  stroke: var(--kanban-age-2);
+}
+.kanban-ring.level-3 .arc {
+  stroke: var(--kanban-age-3);
+}
+.kanban-ring.level-4 .arc {
+  stroke: var(--kanban-age-4);
+}
+.kanban-ring.estimated .track {
+  stroke-dasharray: 2 2;
+}
+.kanban-due {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.kanban-due .rail {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.kanban-due .fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--text-faint);
+}
+.kanban-due .marker {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 10px;
+  margin-left: -1px;
+  background: var(--text-muted);
+}
+.kanban-due.soon .fill,
+.kanban-due.soon .marker {
+  background: var(--kanban-due-soon);
+}
+.kanban-due.imminent .fill,
+.kanban-due.imminent .marker {
+  background: var(--kanban-due-imminent);
+}
+.kanban-due.overdue .fill,
+.kanban-due.overdue .marker {
+  background: var(--kanban-due-overdue);
+}
+.kanban-due.overdue .label {
+  font-weight: 600;
+}

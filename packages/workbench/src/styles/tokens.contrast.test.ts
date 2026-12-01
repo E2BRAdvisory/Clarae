@@ -107,6 +107,30 @@ describe.each(Object.entries(themes))('the presence colours of the %s theme', (_
   });
 });
 
+// The marks of the kanban view (ADR-0072): chevrons, aging rings and due-date rails on a card (--bg) and a
+// column (--bg-secondary), WCAG 1.4.11.
+describe.each(Object.entries(themes))('the kanban colours of the %s theme', (_, theme) => {
+  it.each([
+    '--kanban-high',
+    '--kanban-medium',
+    '--kanban-low',
+    '--kanban-age-0',
+    '--kanban-age-1',
+    '--kanban-age-2',
+    '--kanban-age-3',
+    '--kanban-age-4',
+    '--kanban-due-soon',
+    '--kanban-due-imminent',
+    '--kanban-due-overdue',
+  ])('%s', (name) => {
+    for (const surface of ['--bg', '--bg-secondary'])
+      expect(
+        contrast(resolve(theme, name), resolve(theme, surface)),
+        `on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('the brand palette', () => {
   it('is the one of the brand board', () => {
     const root = block(UI, ':root');

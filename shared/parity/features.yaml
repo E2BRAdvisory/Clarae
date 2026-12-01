@@ -1860,6 +1860,25 @@ features:
         - apps/desktop/internal/bases/bases_test.go
         - apps/desktop/internal/app/bindings_bases_test.go
 
+  - id: bases.kanban
+    title: Vista Kanban delle basi
+    desktop:
+      status: yes
+      commands: [bases:new-kanban]
+      bindings: [BasesAPI.NewKanbanContent, BasesAPI.UpdateProperties]
+    workbench:
+      status: yes
+    tests:
+      desktop:
+        - packages/workbench/src/bases/kanban/model.test.ts
+        - packages/workbench/src/bases/kanban/KanbanView.test.tsx
+        - apps/desktop/internal/bases/kanban_test.go
+        - apps/desktop/internal/app/bindings_bases_test.go
+        - apps/desktop/frontend/e2e/kanban.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/kanban.spec.ts
+    notes: tipo di vista `kanban` dei file `.base` (ADR-0072); colonne = valori della proprietà di `groupBy` (default `status`), card = note; lo spostamento scrive stato, data del cambio (`status_changed`) e posizione (`order`) in una sola scrittura con `expectedHash`; chevron della priorità, chip, anello dell'età e binario della scadenza
+
   # ---- disegni (Excalidraw) ----------------------------------------------------------------------
   - id: drawing.edit
     title: Disegni Excalidraw

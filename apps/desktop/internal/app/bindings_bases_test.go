@@ -81,6 +81,41 @@ func TestBasesAPI(t *testing.T) {
 	}
 }
 
+func TestBasesAPIUpdateProperties(t *testing.T) {
+	a, info, _ := newTestApp(t)
+	v, b := NewVaultAPI(a), NewBasesAPI(a)
+	w, err := v.WriteNote(info.ID, "Card.md", "---\nstatus: Todo\nkeep: yes\norder: 3\n---\nbody\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.UpdateProperties(info.ID, "Card.md", `{"status":"Doing","status_changed":"2026-12-01","order":null}`, w.Hash); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := v.ReadNote(info.ID, "Card.md")
+	for _, want := range []string{"status: Doing", "status_changed: 2026-12-01", "keep: yes", "body"} {
+		if !strings.Contains(got.Content, want) {
+			t.Errorf("missing %q in:\n%s", want, got.Content)
+		}
+	}
+	if strings.Contains(got.Content, "order:") {
+		t.Errorf("a null value removes the property:\n%s", got.Content)
+	}
+	if _, err := b.UpdateProperties(info.ID, "Card.md", `{"status":"Done"}`, w.Hash); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("stale hash must conflict: %v", err)
+	}
+	for _, bad := range []string{`{}`, `[1]`, `{"file.name":"x"}`} {
+		if _, err := b.UpdateProperties(info.ID, "Card.md", bad, ""); err == nil {
+			t.Errorf("%s must be refused", bad)
+		}
+	}
+	if _, err := b.UpdateProperties(info.ID, "Board.base", `{"a":1}`, ""); err == nil {
+		t.Error("only notes have properties")
+	}
+	if !strings.Contains(b.NewKanbanContent("Work"), "type: kanban") {
+		t.Error("new kanban content")
+	}
+}
+
 func TestBasesAPIRefusesHugeBase(t *testing.T) {
 	a, info, root := newTestApp(t)
 	b := NewBasesAPI(a)

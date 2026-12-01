@@ -23,6 +23,8 @@ type ViewPatch struct {
 	RenameViewTo  string      `json:"renameView,omitempty"`
 	SetDisplayFor string      `json:"setDisplayFor,omitempty"` // property id whose displayName changes
 	DisplayName   string      `json:"displayName,omitempty"`
+	// Kanban replaces the "kanban" options of a kanban view (ADR-0072).
+	Kanban *KanbanOptions `json:"kanban,omitempty"`
 }
 
 // ApplyViewPatch edits src (a .base document) and returns the new content.
@@ -64,6 +66,9 @@ func ApplyViewPatch(src []byte, viewIndex int, p ViewPatch) ([]byte, error) {
 		} else {
 			mapSet(view, "limit", encode(*p.Limit))
 		}
+	}
+	if p.Kanban != nil {
+		mapSet(view, "kanban", encode(*p.Kanban))
 	}
 	if p.RenameViewTo != "" {
 		mapSet(view, "name", encode(p.RenameViewTo))

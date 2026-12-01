@@ -256,6 +256,9 @@ const (
 	// Bases: Basi (viste tabellari delle note)
 	Bases FeatureID = "bases"
 
+	// BasesKanban: Vista Kanban delle basi
+	BasesKanban FeatureID = "bases.kanban"
+
 	// DrawingEdit: Disegni Excalidraw
 	DrawingEdit FeatureID = "drawing.edit"
 
@@ -394,6 +397,7 @@ var Features = []FeatureID{
 	Canvas,
 	Presentations,
 	Bases,
+	BasesKanban,
 	DrawingEdit,
 	DrawingSceneActions,
 	DrawingNavigation,

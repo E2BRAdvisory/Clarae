@@ -28,6 +28,8 @@ export interface BaseState {
   selectView: (i: number) => void;
   patchView: (patch: ViewPatch) => Promise<void>;
   setCell: (rowPath: string, key: string, hash: string, value: unknown) => Promise<void>;
+  /** Several properties of a row in one write (a kanban card moved, ADR-0072); null removes one. */
+  setProps: (rowPath: string, hash: string, props: Record<string, unknown>) => Promise<void>;
   reload: () => void;
 }
 
@@ -187,6 +189,19 @@ export function useBase(o: Options): BaseState {
     [vaultId, load],
   );
 
+  const setProps = useCallback(
+    async (rowPath: string, hash: string, props: Record<string, unknown>) => {
+      try {
+        await api.bases.updateProperties(vaultId, rowPath, props, hash);
+      } catch (e) {
+        // A note changed meanwhile (another device, an editor) is not overwritten: the board reloads.
+        await dialog.error(e);
+      }
+      await load();
+    },
+    [vaultId, load],
+  );
+
   return {
     info,
     result,
@@ -196,6 +211,7 @@ export function useBase(o: Options): BaseState {
     selectView,
     patchView,
     setCell,
+    setProps,
     reload: () => void load(),
   };
 }

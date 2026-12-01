@@ -44,7 +44,9 @@ export interface CoreClient {
   readonly BasesAPI: {
     Load(arg1: string, arg2: string): Promise<Data<app.BaseInfo>>;
     NewBaseContent(arg1: string): Promise<string>;
+    NewKanbanContent(arg1: string): Promise<string>;
     Run(arg1: string, arg2: string, arg3: number, arg4: string): Promise<Data<bases.Result>>;
+    UpdateProperties(arg1: string, arg2: string, arg3: string, arg4: string): Promise<Data<app.WriteResult>>;
     UpdateProperty(arg1: string, arg2: string, arg3: string, arg4: string, arg5: string): Promise<Data<app.WriteResult>>;
     UpdateView(arg1: string, arg2: string, arg3: number, arg4: string, arg5: string): Promise<Data<app.WriteResult>>;
   };
@@ -257,7 +259,7 @@ export interface CoreClient {
 export const BINDINGS = {
   AIAPI: ['Cancel', 'SetKey', 'Start', 'Status'],
   AuthAPI: ['Login', 'Logout', 'ReregisterDevice', 'Status'],
-  BasesAPI: ['Load', 'NewBaseContent', 'Run', 'UpdateProperty', 'UpdateView'],
+  BasesAPI: ['Load', 'NewBaseContent', 'NewKanbanContent', 'Run', 'UpdateProperties', 'UpdateProperty', 'UpdateView'],
   ComposerAPI: ['ApplyMerge', 'Extract', 'PlanMerge', 'SuggestTitle'],
   ConfigAPI: ['Effective', 'Refresh'],
   DrawingAPI: ['ImportLegacy', 'Preview', 'SavePreview', 'WriteExport'],
@@ -311,7 +313,9 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
       return {
         Load: (arg1: string, arg2: string) => call('BasesAPI', 'Load', [arg1, arg2]),
         NewBaseContent: (arg1: string) => call('BasesAPI', 'NewBaseContent', [arg1]),
+        NewKanbanContent: (arg1: string) => call('BasesAPI', 'NewKanbanContent', [arg1]),
         Run: (arg1: string, arg2: string, arg3: number, arg4: string) => call('BasesAPI', 'Run', [arg1, arg2, arg3, arg4]),
+        UpdateProperties: (arg1: string, arg2: string, arg3: string, arg4: string) => call('BasesAPI', 'UpdateProperties', [arg1, arg2, arg3, arg4]),
         UpdateProperty: (arg1: string, arg2: string, arg3: string, arg4: string, arg5: string) => call('BasesAPI', 'UpdateProperty', [arg1, arg2, arg3, arg4, arg5]),
         UpdateView: (arg1: string, arg2: string, arg3: number, arg4: string, arg5: string) => call('BasesAPI', 'UpdateView', [arg1, arg2, arg3, arg4, arg5]),
       };

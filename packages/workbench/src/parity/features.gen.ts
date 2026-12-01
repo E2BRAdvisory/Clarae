@@ -90,6 +90,7 @@ export type FeatureId =
   | 'canvas' // Canvas
   | 'presentations' // Presentazioni Marp (.marp)
   | 'bases' // Basi (viste tabellari delle note)
+  | 'bases.kanban' // Vista Kanban delle basi
   | 'drawing.edit' // Disegni Excalidraw
   | 'drawing.scene-actions' // Azioni sulla scena di un disegno (script Excalidraw)
   | 'drawing.navigation' // Navigazione di un disegno (zoom sulla selezione, mini-mappa)
@@ -194,6 +195,7 @@ export const FEATURE_IDS: readonly FeatureId[] = [
   'canvas',
   'presentations',
   'bases',
+  'bases.kanban',
   'drawing.edit',
   'drawing.scene-actions',
   'drawing.navigation',

@@ -8,7 +8,7 @@ import { useSharing } from '../state/sharing';
 import { infoOf, useSync } from '../state/sync';
 import { useRecovery } from '../recovery/store';
 import { newCanvas } from '../canvas/commands';
-import { newBase } from '../bases/commands';
+import { newBase, newKanban } from '../bases/commands';
 import { newPresentation } from '../marp/commands';
 import { newDrawing } from '../drawing/commands';
 import { newApplication } from '../webapp/commands';
@@ -246,6 +246,9 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   const newApplicationIn = async (dir: string) => {
     await guard(newApplication({ dir }));
   };
+  const newKanbanIn = async (dir: string) => {
+    await guard(newKanban({ dir }));
+  };
   const newBaseIn = async (dir: string) => {
     await guard(newBase({ dir }));
   };
@@ -442,6 +445,7 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
               ]
             : []),
           { label: t('bases.new'), onSelect: () => void newBaseIn(dirForNew(entry)) },
+          { label: t('bases.kanban.new'), onSelect: () => void newKanbanIn(dirForNew(entry)) },
           { label: t('sidebar.newFolder'), onSelect: () => void newFolder(dirForNew(entry)) },
           ...(canShare
             ? [
@@ -728,6 +732,7 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
                 ? [{ label: t('commands.app_new'), onSelect: () => void newApplicationIn('') }]
                 : []),
               { label: t('bases.new'), onSelect: () => void newBaseIn('') },
+              { label: t('bases.kanban.new'), onSelect: () => void newKanbanIn('') },
               { label: t('sidebar.newFolder'), onSelect: () => void newFolder('') },
             ],
           });
