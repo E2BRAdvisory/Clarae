@@ -56,6 +56,7 @@ export type FeatureId =
   | 'note.rename' // Rinomina e spostamento con aggiornamento dei link
   | 'note.delete' // Eliminazione di note e file
   | 'files.explorer' // Esplora file
+  | 'files.custom-icons' // Icone personalizzate di file e cartelle
   | 'files.hidden-folders' // Cartelle nascoste per nome nell'esplora file
   | 'attachments' // Allegati e media
   | 'files.open-by-type' // Apertura dei file per tipo (applicazione del sistema o download)
@@ -159,6 +160,7 @@ export const FEATURE_IDS: readonly FeatureId[] = [
   'note.rename',
   'note.delete',
   'files.explorer',
+  'files.custom-icons',
   'files.hidden-folders',
   'attachments',
   'files.open-by-type',

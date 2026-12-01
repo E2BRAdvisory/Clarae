@@ -154,6 +154,9 @@ const (
 	// FilesExplorer: Esplora file
 	FilesExplorer FeatureID = "files.explorer"
 
+	// FilesCustomIcons: Icone personalizzate di file e cartelle
+	FilesCustomIcons FeatureID = "files.custom-icons"
+
 	// FilesHiddenFolders: Cartelle nascoste per nome nell'esplora file
 	FilesHiddenFolders FeatureID = "files.hidden-folders"
 
@@ -357,6 +360,7 @@ var Features = []FeatureID{
 	NoteRename,
 	NoteDelete,
 	FilesExplorer,
+	FilesCustomIcons,
 	FilesHiddenFolders,
 	Attachments,
 	FilesOpenByType,

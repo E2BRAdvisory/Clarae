@@ -4,6 +4,7 @@ import { api, type Suggestion } from '../app/api';
 import { createNote } from '../app/actions';
 import { classify, KIND_ICON } from '../embeds/media';
 import { Icon } from '../shell/icons';
+import { PathIcon } from '../icons/CustomIcon';
 import { dialog } from '../ui/dialogs';
 import { useAppStore } from '../state/store';
 
@@ -160,7 +161,11 @@ function SwitcherBody({ vaultId }: { vaultId: string }) {
               onClick={(e) => void choose(i, e.metaKey || e.ctrlKey)}
             >
               <span className="name">
-                <Icon name={iconOf(it)} size={16} />
+                {it.path ? (
+                  <PathIcon path={it.path} fallback={<Icon name={iconOf(it)} size={16} />} />
+                ) : (
+                  <Icon name={iconOf(it)} size={16} />
+                )}
                 <span className="label">{it.label}</span>
               </span>
               <span className="keys">{it.detail ?? it.path}</span>

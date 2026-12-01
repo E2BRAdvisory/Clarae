@@ -88,6 +88,14 @@ func TestVaultConfigAllowList(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".clarae", "editor.json")); err != nil {
 		t.Fatal(err)
 	}
+	// The custom icons of files and folders (ADR-0071).
+	icons := `{"Projects":"mui:RocketLaunch"}`
+	if err := v.WriteConfig(info.ID, "icons.json", icons); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := v.ReadConfig(info.ID, "icons.json"); got != icons {
+		t.Fatalf("icons roundtrip: %q", got)
+	}
 }
 
 func TestAttachments(t *testing.T) {

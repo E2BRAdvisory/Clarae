@@ -17,6 +17,7 @@ import { installModalFocus } from '@clarae/ui';
 import { infoOf, useSync } from '../state/sync';
 import { SyncDialogs } from '../sync/SyncDialogs';
 import { useRecovery } from '../recovery/store';
+import { useIconPicker } from '../icons/store';
 import { SharingDialogs } from '../sharing/SharingDialogs';
 import { useImporter } from '../importer/store';
 import { LazyDialog } from '../ui/LazyDialog';
@@ -43,6 +44,9 @@ const ImportWizardDialog = lazyView(async () => ({
 }));
 const SettingsPanel = lazyView(async () => ({
   default: (await import('../settings/SettingsPanel')).SettingsPanel,
+}));
+const IconPicker = lazyView(async () => ({
+  default: (await import('../icons/IconPicker')).IconPicker,
 }));
 const RecoveryDialogs = lazyView(async () => ({
   default: (await import('../recovery/RecoveryDialog')).RecoveryDialogs,
@@ -78,6 +82,16 @@ function SettingsGate() {
   return (
     <LazyDialog onClose={() => useAppStore.getState().closeSettings()}>
       <SettingsPanel />
+    </LazyDialog>
+  );
+}
+
+function IconPickerGate() {
+  const open = useIconPicker((s) => s.target !== null);
+  if (!open) return null;
+  return (
+    <LazyDialog onClose={() => useIconPicker.getState().close()}>
+      <IconPicker />
     </LazyDialog>
   );
 }
@@ -252,6 +266,7 @@ export function App() {
       <SettingsGate />
       <SyncDialogs />
       <RecoveryGate />
+      <IconPickerGate />
       <SharingDialogs />
       <ImportWizardGate />
       {updater && <UpdateDialog />}

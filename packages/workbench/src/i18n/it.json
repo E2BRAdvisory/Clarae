@@ -65,6 +65,22 @@
     "newCanvas": "Nuova lavagna",
     "bookmarks": "Segnalibri"
   },
+  "icons": {
+    "change": "Cambia icona…",
+    "remove": "Rimuovi icona",
+    "pickerTitle": "Icona di «{{name}}»",
+    "search": "Cerca un'icona",
+    "set": "Raccolta di icone",
+    "setMui": "Material",
+    "setFaSolid": "Font Awesome (piene)",
+    "setFaRegular": "Font Awesome (contorno)",
+    "recent": "Usate di recente",
+    "loading": "Caricamento delle icone…",
+    "loadFailed": "Impossibile caricare le icone di questa raccolta",
+    "narrow": "Mostrate le prime {{shown}} di {{count}}: affina la ricerca",
+    "count_one": "{{count}} icona",
+    "count_other": "{{count}} icone"
+  },
   "search": {
     "placeholder": "Cerca…  (file: path: tag: line: task: [prop:valore] /regex/)",
     "noResults": "Nessun risultato",
@@ -210,6 +226,7 @@
     "twemojiAttribution": "Grafica delle emoji: Twemoji, Copyright Twitter, Inc. e altri collaboratori, con licenza CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), usata senza modifiche.",
     "terminalAttribution": "Terminale: xterm.js (@xterm/xterm 6.0.0, @xterm/addon-fit 0.11.0, @xterm/addon-web-links 0.12.0) e creack/pty (v1.1.24), licenza MIT.",
     "terminalAttributionWeb": "Codice del terminale: xterm.js (@xterm/xterm 6.0.0, @xterm/addon-fit 0.11.0, @xterm/addon-web-links 0.12.0), licenza MIT.",
+    "iconsAttribution": "Icone di file e cartelle: Material Icons di Google (@mui/icons-material 7.3.5), Apache License 2.0; Font Awesome Free 7.3.1 di Fonticons, Inc. (https://fontawesome.com), icone con licenza CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), usate senza modifiche.",
     "needsVault": "Apri un vault per modificare queste impostazioni (sono salvate per vault).",
     "section_general": "Generale",
     "section_editor": "Editor",

@@ -81,3 +81,35 @@ test('drag and drop moves into a folder, once, and refuses a folder into its sub
   await page.waitForTimeout(300);
   expect(await listVaultFiles(page)).toContain('Projects/Alpha/plan.md');
 });
+
+test('a custom icon from the context menu, drawn in the tree, without any request elsewhere', async ({
+  page,
+}) => {
+  await openVault(page, { 'Projects/plan.md': '# Plan' });
+  // From here on, every request must stay on the app's own origin (the catalogs are chunks of the app).
+  const origin = new URL(page.url()).origin;
+  const foreign: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) foreign.push(r.url());
+  });
+  const projects = page.getByRole('tree').getByRole('treeitem', { name: /Projects/ });
+  await projects.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change icon…' }).click();
+  await page.getByRole('searchbox', { name: 'Search icons' }).fill('rocket launch');
+  await page.getByRole('button', { name: 'RocketLaunch', exact: true }).click();
+  await expect(projects.locator('.custom-icon')).toBeVisible();
+  await expect
+    .poll(async () => readVaultFile(page, '.clarae/icons.json'))
+    .toContain('"Projects": "mui:RocketLaunch"');
+  // Font Awesome too.
+  await projects.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change icon…' }).click();
+  await page.getByRole('radio', { name: 'Font Awesome (solid)' }).click();
+  await page.getByRole('searchbox', { name: 'Search icons' }).fill('rocket');
+  await page.getByRole('button', { name: 'rocket', exact: true }).click();
+  await expect
+    .poll(async () => readVaultFile(page, '.clarae/icons.json'))
+    .toContain('"Projects": "fa-solid:rocket"');
+  expect(foreign).toEqual([]);
+});

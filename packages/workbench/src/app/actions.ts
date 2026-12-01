@@ -3,6 +3,7 @@ import i18next from 'i18next';
 import { api, errorCode, type Entry } from './api';
 import { applyTheme, effectiveTheme, type Theme } from './theme';
 import { useBookmarks } from '../bookmarks/store';
+import { useIcons } from '../icons/store';
 import { uiLang } from '../daily/actions';
 import { useNotesSettings } from '../daily/settings';
 import { queryClient } from '../state/queryClient';
@@ -176,6 +177,7 @@ export async function renameEntry(
   await api.links.applyRename(id, from, to);
   useAppStore.getState().pathRenamed(from, to);
   useBookmarks.getState().pathRenamed(from, to);
+  useIcons.getState().pathRenamed(from, to);
   invalidateVault(id);
   return { notesUpdated: notes, linksUpdated: links };
 }
@@ -227,6 +229,7 @@ export async function deleteEntry(path: string): Promise<void> {
   const id = vaultId();
   await api.vault.trash(id, path);
   useAppStore.getState().pathRemoved(path);
+  useIcons.getState().pathRemoved(path);
   invalidateVault(id);
 }
 

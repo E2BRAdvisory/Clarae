@@ -16,6 +16,7 @@ import {
   type ItemPath,
 } from './model';
 import { Icon, type IconName } from '../shell/icons';
+import { PathIcon } from '../icons/CustomIcon';
 import { bookmarksReadOnly, useBookmarks } from './store';
 import './bookmarks.css';
 import { DRAG_BOOKMARK } from '../util/dragTypes';
@@ -194,7 +195,13 @@ export function BookmarksPanel({ vaultId }: { vaultId: string }) {
               {group ? <Icon name={open ? 'chevronDown' : 'chevronRight'} /> : null}
             </span>
             <span className="icon-type" aria-hidden="true">
-              {group ? null : <Icon name={iconOf(item)} size={16} />}
+              {group ? null : (item.type === 'file' || item.type === 'folder') &&
+                item.path &&
+                !(item.subpath ?? '').startsWith('#') ? (
+                <PathIcon path={item.path} fallback={<Icon name={iconOf(item)} size={16} />} />
+              ) : (
+                <Icon name={iconOf(item)} size={16} />
+              )}
             </span>
             <span className="name">{label}</span>
           </div>

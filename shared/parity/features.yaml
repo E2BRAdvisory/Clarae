@@ -1151,6 +1151,24 @@ features:
         - apps/desktop/frontend/e2e/explorer.spec.ts
     notes: i nomi senza estensione per tutti i file che si aprono in una scheda (`openTarget`, `splitName`), solo per gli altri l'estensione resta visibile (ADR-0063)
 
+  - id: files.custom-icons
+    title: Icone personalizzate di file e cartelle
+    desktop:
+      status: yes
+      bindings: [VaultAPI.ReadConfig, VaultAPI.WriteConfig]
+    workbench:
+      status: yes
+    tests:
+      desktop:
+        - packages/workbench/src/icons/model.test.ts
+        - packages/workbench/src/icons/catalog.test.ts
+        - packages/workbench/src/icons/icons.test.tsx
+        - apps/desktop/internal/app/bindings_test.go
+        - apps/desktop/frontend/e2e/explorer.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/explorer.spec.ts
+    notes: dal menu contestuale dell'albero; mappa piatta percorso → icona in `.clarae/icons.json` (sincronizzata, ADR-0071); cataloghi Material Icons Outlined e Font Awesome Free solid/regular generati da `scripts/gen-icon-catalog.mjs` e caricati in chunk lazy, senza rete; le icone seguono rename e cancellazioni fatti dall'app
+
   - id: files.hidden-folders
     title: Cartelle nascoste per nome nell'esplora file
     desktop:

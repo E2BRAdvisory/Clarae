@@ -65,6 +65,22 @@
     "newCanvas": "New canvas",
     "bookmarks": "Bookmarks"
   },
+  "icons": {
+    "change": "Change icon…",
+    "remove": "Remove icon",
+    "pickerTitle": "Icon of “{{name}}”",
+    "search": "Search icons",
+    "set": "Icon set",
+    "setMui": "Material",
+    "setFaSolid": "Font Awesome (solid)",
+    "setFaRegular": "Font Awesome (regular)",
+    "recent": "Recently used",
+    "loading": "Loading icons…",
+    "loadFailed": "The icons of this set could not be loaded",
+    "narrow": "Showing the first {{shown}} of {{count}}: refine the search",
+    "count_one": "{{count}} icon",
+    "count_other": "{{count}} icons"
+  },
   "search": {
     "placeholder": "Search…  (file: path: tag: line: task: [prop:value] /regex/)",
     "noResults": "No results",
@@ -210,6 +226,7 @@
     "twemojiAttribution": "Emoji graphics: Twemoji, Copyright Twitter, Inc. and other contributors, licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), used unmodified.",
     "terminalAttribution": "Terminal: xterm.js (@xterm/xterm 6.0.0, @xterm/addon-fit 0.11.0, @xterm/addon-web-links 0.12.0) and creack/pty (v1.1.24), MIT licence.",
     "terminalAttributionWeb": "Terminal code: xterm.js (@xterm/xterm 6.0.0, @xterm/addon-fit 0.11.0, @xterm/addon-web-links 0.12.0), MIT licence.",
+    "iconsAttribution": "File and folder icons: Material Icons by Google (@mui/icons-material 7.3.5), Apache License 2.0; Font Awesome Free 7.3.1 by Fonticons, Inc. (https://fontawesome.com), icons licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), used unmodified.",
     "needsVault": "Open a vault to change these settings (they are stored per vault).",
     "section_general": "General",
     "section_editor": "Editor",

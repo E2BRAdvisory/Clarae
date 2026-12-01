@@ -1,0 +1,57 @@
+/* The icon picker (icons/IconPicker.tsx). */
+.icon-picker {
+  width: min(560px, 92vw);
+}
+.icon-picker__search {
+  width: 100%;
+  box-sizing: border-box;
+}
+.icon-picker__sets {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+}
+.icon-picker__sets button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.icon-picker__recent,
+.icon-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+}
+.icon-picker__recent {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.icon-picker__grid {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.icon-picker__recent button,
+.icon-picker__grid button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+}
+.icon-picker__recent button:hover,
+.icon-picker__grid button:hover {
+  background: var(--bg-hover);
+}
+.icon-picker__grid button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.icon-picker__blank {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+}

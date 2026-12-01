@@ -21,6 +21,8 @@ import { ContextMenu, type MenuItem } from '../ui/ContextMenu';
 import { dialog } from '../ui/dialogs';
 import { useExpanded } from './expanded';
 import { hiddenByRules, parseRules } from './hiddenRules';
+import { PathIcon } from '../icons/CustomIcon';
+import { useIconPicker, useIcons } from '../icons/store';
 import { dirOfRow, edgeScrollSpeed, movedPath, resolveDrop, type DropResult } from './dropTarget';
 import {
   classify,
@@ -151,6 +153,7 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   const showHidden = useAppStore((s) => s.explorer.showHidden);
   const setExplorer = useAppStore((s) => s.setExplorer);
   const hiddenFolders = useSettings((s) => s.editor.hiddenFolders);
+  const icons = useIcons((s) => s.map);
   const hideRules = useMemo(() => parseRules(hiddenFolders).rules, [hiddenFolders]);
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -452,6 +455,18 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
             : []),
           { label: t('sidebar.rename'), onSelect: () => void rename(entry), separator: !canShare },
           {
+            label: t('icons.change'),
+            onSelect: () => useIconPicker.getState().open(entry.path),
+          },
+          ...(Object.hasOwn(icons, entry.path)
+            ? [
+                {
+                  label: t('icons.remove'),
+                  onSelect: () => void useIcons.getState().set(entry.path, null),
+                },
+              ]
+            : []),
+          {
             label: t('sidebar.copyPath'),
             onSelect: () => void navigator.clipboard?.writeText(entry.path),
           },
@@ -633,9 +648,15 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
           title={entry.path}
         >
           <span className="caret" aria-hidden="true">
-            <Icon
-              name={entry.isDir ? (open ? 'folderOpen' : 'folderClosed') : fileIcon(entry.path)}
-              {...(entry.isDir ? {} : { size: 16 })}
+            <PathIcon
+              path={entry.path}
+              size={entry.isDir ? 18 : 16}
+              fallback={
+                <Icon
+                  name={entry.isDir ? (open ? 'folderOpen' : 'folderClosed') : fileIcon(entry.path)}
+                  {...(entry.isDir ? {} : { size: 16 })}
+                />
+              }
             />
           </span>
           <span className="name">{display(entry)}</span>

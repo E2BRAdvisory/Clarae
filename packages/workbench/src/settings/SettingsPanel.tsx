@@ -449,7 +449,8 @@ export function SettingsPanel() {
                   can('terminal')
                     ? 'settings.terminalAttribution'
                     : 'settings.terminalAttributionWeb',
-                )}
+                )}{' '}
+                {t('settings.iconsAttribution')}
               </span>
             </Row>
           </>
