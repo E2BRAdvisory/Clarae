@@ -49,6 +49,11 @@
     "sortName": "Nome (A→Z)",
     "sortNameDesc": "Nome (Z→A)",
     "sortModified": "Modificato",
+    "showHiddenFolders": "Mostra le cartelle nascoste",
+    "hideHiddenFolders": "Nascondi le cartelle nascoste",
+    "noHiddenFolderRules": "Nessuna cartella da nascondere: aggiungi le regole in Impostazioni › File e link",
+    "hiddenFolderCount_one": "{{count}} cartella nascosta",
+    "hiddenFolderCount_other": "{{count}} cartelle nascoste",
     "newDrawing": "Nuovo disegno",
     "newCanvas": "Nuova lavagna",
     "bookmarks": "Segnalibri"
@@ -273,6 +278,9 @@
     "attachmentSubfolder": "In una sottocartella della cartella della nota",
     "confirmDelete": "Chiedi conferma prima di spostare i file nel cestino",
     "queryIncludeHost": "Le ricerche incorporate includono la nota che le contiene",
+    "hiddenFolders": "Cartelle da nascondere",
+    "hiddenFoldersHelp": "Una regola per riga: il nome esatto (_Library), startsWith::prefisso o endsWith::suffisso. Maiuscole e minuscole contano. Valgono solo per l'esplora file.",
+    "hiddenFoldersInvalid": "Righe ignorate: {{lines}}",
     "importNotes": "Importa note"
   },
   "cloud": {
@@ -480,6 +488,7 @@
     "slides_start_here": "Avvia la presentazione dalla slide corrente",
     "sidebar_tags": "Mostra tag",
     "sidebar_files": "Mostra file",
+    "explorer_toggle_hidden_folders": "Mostra/nascondi le cartelle nascoste",
     "editor_bold": "Grassetto",
     "editor_italic": "Corsivo",
     "editor_highlight": "Evidenzia",

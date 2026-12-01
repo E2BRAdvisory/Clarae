@@ -616,6 +616,13 @@ button.icon[aria-pressed='true'] {
 .tree.drop {
   outline: 1px dashed var(--accent);
 }
+/* A folder the `hiddenFolders` rules hide, shown because the explorer's eye button is on. */
+.tree .node.rule-hidden {
+  opacity: 0.55;
+}
+.hidden-folders-invalid {
+  color: var(--danger);
+}
 .tree .node .count {
   margin-left: auto;
   font-size: 11px;

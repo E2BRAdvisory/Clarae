@@ -1147,6 +1147,22 @@ features:
         - apps/desktop/frontend/e2e/keyboard.spec.ts
     notes: i nomi senza estensione per tutti i file che si aprono in una scheda (`openTarget`, `splitName`), solo per gli altri l'estensione resta visibile (ADR-0063)
 
+  - id: files.hidden-folders
+    title: Cartelle nascoste per nome nell'esplora file
+    desktop:
+      status: yes
+      commands: [explorer:toggle-hidden-folders]
+    workbench:
+      status: yes
+    tests:
+      desktop:
+        - packages/workbench/src/sidebar/hiddenRules.test.ts
+        - packages/workbench/src/sidebar/hiddenFolders.test.tsx
+        - apps/desktop/frontend/e2e/explorer.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/explorer.spec.ts
+    notes: regole in `hiddenFolders` di `.clarae/editor.json` (nome esatto, `startsWith::`, `endsWith::`, sensibili al maiuscolo); valgono solo per l'albero, il pulsante a occhio le sospende e il suo stato resta nel `workspace.json` del dispositivo
+
   - id: attachments
     title: Allegati e media
     desktop:

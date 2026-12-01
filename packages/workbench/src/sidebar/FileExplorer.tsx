@@ -13,13 +13,14 @@ import { newPresentation } from '../marp/commands';
 import { newDrawing } from '../drawing/commands';
 import { newApplication } from '../webapp/commands';
 import { createFolder, createNote, deleteEntry, promptRename, renameEntry } from '../app/actions';
-import { selectActivePath, useAppStore } from '../state/store';
+import { selectActivePath, useAppStore, type FileSort } from '../state/store';
 import { useTree } from '../state/queries';
 import { bookmarkMenuItems } from '../bookmarks/actions';
 import { useSettings } from '../state/settings';
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu';
 import { dialog } from '../ui/dialogs';
 import { useExpanded } from './expanded';
+import { hiddenByRules, parseRules } from './hiddenRules';
 import {
   classify,
   displayName,
@@ -37,7 +38,7 @@ interface TreeNode {
   children: TreeNode[];
 }
 
-export type FileSort = 'name' | 'name-desc' | 'modified' | 'created';
+export type { FileSort };
 
 const extOf = (e: Entry): string => (e.isDir ? '' : splitName(e.name).ext);
 
@@ -131,7 +132,11 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   const openNote = useAppStore((s) => s.openNote);
   const expanded = useExpanded((s) => s.open);
   const toggle = (path: string): void => useExpanded.getState().toggle(path);
-  const [sort, setSort] = useState<FileSort>('name');
+  const sort = useAppStore((s) => s.explorer.sort);
+  const showHidden = useAppStore((s) => s.explorer.showHidden);
+  const setExplorer = useAppStore((s) => s.setExplorer);
+  const hiddenFolders = useSettings((s) => s.editor.hiddenFolders);
+  const hideRules = useMemo(() => parseRules(hiddenFolders).rules, [hiddenFolders]);
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
@@ -148,13 +153,30 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   // (the menus below are only built for a vault that may be written).
   const webappsOn = useManaged((m) => featureOn(m.features, 'web_viewer'));
   const canShare = sharingOn && info.linked && info.kind === 'shared' && !info.mount;
+  // Folders hidden by the rules: left out, or (with the eye button on) shown dimmed.
+  const ruleHidden = useMemo(() => {
+    const out = new Set<string>();
+    for (const e of entries) if (hiddenByRules(e.path, e.isDir, hideRules)) out.add(e.path);
+    return out;
+  }, [entries, hideRules]);
+  const hiddenCount = useMemo(
+    () =>
+      entries.filter(
+        (e) =>
+          e.isDir &&
+          ruleHidden.has(e.path) &&
+          !ruleHidden.has(parentDir(e.path)) &&
+          !isHidden(e.path),
+      ).length,
+    [entries, ruleHidden],
+  );
   const tree = useMemo(
     () =>
       buildTree(
-        entries.filter((e) => !isHidden(e.path)),
+        entries.filter((e) => !isHidden(e.path) && (showHidden || !ruleHidden.has(e.path))),
         sort,
       ),
-    [entries, sort],
+    [entries, sort, showHidden, ruleHidden],
   );
 
   // Only the rows in (or near) the viewport are mounted: with tens of thousands of notes the
@@ -438,7 +460,15 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
           tabIndex={tabbable === entry.path ? 0 : -1}
           onFocus={() => setFocusPath(entry.path)}
           onKeyDown={(e) => onTreeKey(e, entry)}
-          className={`node ${entry.isDir ? 'folder' : 'file'} ${activePath === entry.path ? 'active' : ''} ${dropTarget === entry.path ? 'drop' : ''}`}
+          className={[
+            'node',
+            entry.isDir ? 'folder' : 'file',
+            activePath === entry.path ? 'active' : '',
+            dropTarget === entry.path ? 'drop' : '',
+            ruleHidden.has(entry.path) ? 'rule-hidden' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
           style={{ paddingLeft: 8 + depth * 14, height: ROW_HEIGHT, boxSizing: 'border-box' }}
           draggable={!readOnly}
           onDragStart={(e) => e.dataTransfer.setData(DRAG_PATH, entry.path)}
@@ -482,10 +512,27 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
       <div className="toolbar">
         <CollaboratorAvatars vaultId={vaultId} />
         <span className="spacer" />
+        <button
+          type="button"
+          className="icon hidden-folders-toggle"
+          aria-pressed={showHidden}
+          disabled={hideRules.length === 0}
+          aria-label={t(showHidden ? 'sidebar.hideHiddenFolders' : 'sidebar.showHiddenFolders')}
+          title={
+            hideRules.length === 0
+              ? t('sidebar.noHiddenFolderRules')
+              : t(showHidden ? 'sidebar.hideHiddenFolders' : 'sidebar.showHiddenFolders') +
+                ' · ' +
+                t('sidebar.hiddenFolderCount', { count: hiddenCount })
+          }
+          onClick={() => setExplorer({ showHidden: !showHidden })}
+        >
+          <Icon name={showHidden ? 'visible' : 'hidden'} size={16} />
+        </button>
         <select
           aria-label={t('sidebar.sort')}
           value={sort}
-          onChange={(e) => setSort(e.target.value as FileSort)}
+          onChange={(e) => setExplorer({ sort: e.target.value as FileSort })}
         >
           <option value="name">{t('sidebar.sortName')}</option>
           <option value="name-desc">{t('sidebar.sortNameDesc')}</option>

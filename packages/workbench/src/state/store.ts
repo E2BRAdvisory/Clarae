@@ -62,6 +62,18 @@ export type SettingsSection =
   | 'sharing'
   | 'about';
 
+/** How the file explorer orders its rows. */
+export type FileSort = 'name' | 'name-desc' | 'modified' | 'created';
+
+/** The explorer's own view options, kept per vault and per device in .clarae/workspace.json. */
+export interface ExplorerState {
+  sort: FileSort;
+  /** Show the folders the `hiddenFolders` rules hide (the eye button of the explorer's toolbar). */
+  showHidden: boolean;
+}
+
+export const defaultExplorer: ExplorerState = { sort: 'name', showHidden: false };
+
 export interface SidebarState<T extends string> {
   open: boolean;
   tab: T;
@@ -90,6 +102,7 @@ interface AppState {
   vault: VaultInfo | null;
   layout: Layout;
   left: SidebarState<LeftTab>;
+  explorer: ExplorerState;
   right: SidebarState<RightTab>;
   settingsOpen: boolean;
   settingsSection: SettingsSection;
@@ -131,6 +144,7 @@ interface AppState {
   pathRemoved: (path: string) => void;
 
   setLeft: (patch: Partial<SidebarState<LeftTab>>) => void;
+  setExplorer: (patch: Partial<ExplorerState>) => void;
   setRight: (patch: Partial<SidebarState<RightTab>>) => void;
   openSettings: (section?: SettingsSection) => void;
   closeSettings: () => void;
@@ -159,6 +173,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   vault: null,
   layout: emptyLayout(),
   left: { open: true, tab: 'files', width: 280 },
+  explorer: defaultExplorer,
   right: { open: false, tab: 'properties', width: 280 },
   settingsOpen: false,
   settingsSection: 'general',
@@ -234,6 +249,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   pathRemoved: (path) => set({ layout: removePath(get().layout, path) }),
 
   setLeft: (patch) => set({ left: { ...get().left, ...patch } }),
+  setExplorer: (patch) => set({ explorer: { ...get().explorer, ...patch } }),
   setRight: (patch) => set({ right: { ...get().right, ...patch } }),
   openSettings: (section) =>
     set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) }),

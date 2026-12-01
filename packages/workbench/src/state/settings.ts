@@ -45,6 +45,11 @@ export interface EditorSettings {
   confirmDelete: boolean;
   /** Embedded searches also list the note that contains them. */
   queryIncludeHost: boolean;
+  /**
+   * Folders the file explorer hides by name, one rule a line: an exact name, "startsWith::<prefix>" or
+   * "endsWith::<suffix>" (sidebar/hiddenRules.ts). The explorer's eye button shows them again.
+   */
+  hiddenFolders: string[];
 }
 
 export const defaultEditorSettings: EditorSettings = {
@@ -67,6 +72,7 @@ export const defaultEditorSettings: EditorSettings = {
   attachmentLocation: 'folder',
   confirmDelete: true,
   queryIncludeHost: false,
+  hiddenFolders: [],
 };
 
 export interface AppearanceSettings {
@@ -126,13 +132,21 @@ export const defaultAppearance: AppearanceSettings = {
 /** Hotkey overrides: command id -> combos ([] = unbound). */
 export type HotkeyOverrides = Record<string, string[]>;
 
+/**
+ * Whether a stored value has the type of the default: the same `typeof`, and a list only where the
+ * default is one (its items are checked by the setting that reads it).
+ */
+function sameType(v: unknown, d: unknown): boolean {
+  return typeof v === typeof d && Array.isArray(v) === Array.isArray(d);
+}
+
 /** Merges parsed JSON into defaults, keeping only known keys of the right type. */
 export function mergeSettings<T extends object>(raw: unknown, defaults: T): T {
   const base = defaults as Record<string, unknown>;
   const out: Record<string, unknown> = { ...base };
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (k in base && typeof v === typeof base[k]) out[k] = v;
+      if (k in base && sameType(v, base[k])) out[k] = v;
     }
   }
   return out as T;
@@ -169,7 +183,7 @@ export function pickKnown<T extends object>(raw: unknown, defaults: T): Partial<
   const out: Record<string, unknown> = {};
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (k in base && typeof v === typeof base[k]) out[k] = v;
+      if (k in base && sameType(v, base[k])) out[k] = v;
     }
   }
   return out as Partial<T>;
@@ -201,6 +215,10 @@ export function resolveSettings(user: UserSettings, managed: Managed) {
   const me = managedEditor(managed.config);
   const ma = managedAppearance(managed.config);
   const editor: Record<string, unknown> = { ...defaultEditorSettings, ...me, ...user.editor };
+  // A hand-edited file may hold anything in the list: only its strings are rules.
+  editor['hiddenFolders'] = (editor['hiddenFolders'] as unknown[]).filter(
+    (x): x is string => typeof x === 'string',
+  );
   for (const field of lockedFields(managed.locked, 'editor', editorFieldsOf())) {
     if (field in me) editor[field] = (me as Record<string, unknown>)[field];
   }

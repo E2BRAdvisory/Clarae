@@ -1,7 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { api } from '../app/api';
 import { isGraphPath } from '../graph/paths';
-import { normalizeLeftTab, normalizeRightTab, useAppStore } from '../state/store';
+import {
+  defaultExplorer,
+  normalizeLeftTab,
+  normalizeRightTab,
+  useAppStore,
+  type ExplorerState,
+  type FileSort,
+} from '../state/store';
 import { useSettings } from '../state/settings';
 import { allPanes, parseLayout, removePath } from '../workspace/layout';
 import { offerTemplateMigration } from '../daily/migration';
@@ -16,11 +23,22 @@ export async function saveWorkspaceNow(vaultId: string): Promise<void> {
     await api.vault.writeConfig(
       vaultId,
       'workspace.json',
-      JSON.stringify({ layout: st.layout, left: st.left, right: st.right }),
+      JSON.stringify({ layout: st.layout, left: st.left, right: st.right, explorer: st.explorer }),
     );
   } catch {
     // A read-only vault (or one that just went away) keeps no workspace: nothing to lose.
   }
+}
+
+const SORTS: readonly FileSort[] = ['name', 'name-desc', 'modified', 'created'];
+
+/** The explorer's saved options, each one checked: what is missing or wrong is the default. */
+export function parseExplorer(raw: unknown): ExplorerState {
+  const e = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    sort: SORTS.includes(e['sort'] as FileSort) ? (e['sort'] as FileSort) : defaultExplorer.sort,
+    showHidden: typeof e['showHidden'] === 'boolean' ? e['showHidden'] : defaultExplorer.showHidden,
+  };
 }
 
 /** Loads per-vault settings and the saved workspace, then keeps the workspace saved. */
@@ -29,6 +47,8 @@ export function useVaultSession(vaultId: string): boolean {
   useEffect(() => {
     let cancelled = false;
     ready.current = false;
+    // Until the vault's workspace is read, the explorer shows the defaults (not the previous vault's).
+    useAppStore.getState().setExplorer(defaultExplorer);
     // Every await may have let another vault take over (the effect cleaned up): nothing of this
     // vault is applied after that.
     void (async () => {
@@ -42,6 +62,8 @@ export function useVaultSession(vaultId: string): boolean {
         const saved = JSON.parse(
           (await api.vault.readConfig(vaultId, 'workspace.json')) || 'null',
         ) as Record<string, unknown> | null;
+        // The explorer's options are the vault's own: a vault without them starts from the defaults.
+        useAppStore.getState().setExplorer(parseExplorer(saved?.['explorer']));
         const layout = saved ? parseLayout(saved['layout']) : null;
         if (!layout || cancelled) return;
         // Forget tabs whose file has disappeared since the last session.
@@ -85,7 +107,10 @@ export function useVaultSession(vaultId: string): boolean {
     const unsub = useAppStore.subscribe((s, prev) => {
       if (
         !ready.current ||
-        (s.layout === prev.layout && s.left === prev.left && s.right === prev.right)
+        (s.layout === prev.layout &&
+          s.left === prev.left &&
+          s.right === prev.right &&
+          s.explorer === prev.explorer)
       )
         return;
       clearTimeout(timer);

@@ -154,6 +154,9 @@ const (
 	// FilesExplorer: Esplora file
 	FilesExplorer FeatureID = "files.explorer"
 
+	// FilesHiddenFolders: Cartelle nascoste per nome nell'esplora file
+	FilesHiddenFolders FeatureID = "files.hidden-folders"
+
 	// Attachments: Allegati e media
 	Attachments FeatureID = "attachments"
 
@@ -354,6 +357,7 @@ var Features = []FeatureID{
 	NoteRename,
 	NoteDelete,
 	FilesExplorer,
+	FilesHiddenFolders,
 	Attachments,
 	FilesOpenByType,
 	NoteRandom,

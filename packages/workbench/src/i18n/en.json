@@ -49,6 +49,11 @@
     "sortName": "Name (A→Z)",
     "sortNameDesc": "Name (Z→A)",
     "sortModified": "Modified",
+    "showHiddenFolders": "Show hidden folders",
+    "hideHiddenFolders": "Hide hidden folders",
+    "noHiddenFolderRules": "No folders to hide: add rules in Settings › Files & links",
+    "hiddenFolderCount_one": "{{count}} hidden folder",
+    "hiddenFolderCount_other": "{{count}} hidden folders",
     "newDrawing": "New drawing",
     "newCanvas": "New canvas",
     "bookmarks": "Bookmarks"
@@ -273,6 +278,9 @@
     "attachmentSubfolder": "In a subfolder of the note's folder",
     "confirmDelete": "Confirm before moving files to the trash",
     "queryIncludeHost": "Embedded searches include the note that contains them",
+    "hiddenFolders": "Folders to hide",
+    "hiddenFoldersHelp": "One rule per line: the exact name (_Library), startsWith::prefix or endsWith::suffix. Case matters. They apply to the file explorer only.",
+    "hiddenFoldersInvalid": "Lines ignored: {{lines}}",
     "importNotes": "Import notes"
   },
   "cloud": {
@@ -480,6 +488,7 @@
     "slides_start_here": "Start presentation from the current slide",
     "sidebar_tags": "Show tags",
     "sidebar_files": "Show files",
+    "explorer_toggle_hidden_folders": "Show/hide hidden folders",
     "editor_bold": "Bold",
     "editor_italic": "Italic",
     "editor_highlight": "Highlight",

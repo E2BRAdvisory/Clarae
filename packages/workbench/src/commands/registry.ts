@@ -814,6 +814,14 @@ export const commands: Command[] = [
     enabled: hasVault,
     run: () => store().setLeft({ open: true, tab: 'files' }),
   },
+  {
+    id: 'explorer:toggle-hidden-folders',
+    group: 'view',
+    feature: 'files.hidden-folders',
+    defaults: [],
+    enabled: () => hasVault() && useSettings.getState().editor.hiddenFolders.some((l) => l.trim()),
+    run: () => store().setExplorer({ showHidden: !store().explorer.showHidden }),
+  },
 
   // ---- editor ----
   {
