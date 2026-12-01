@@ -21,6 +21,7 @@ import { ContextMenu, type MenuItem } from '../ui/ContextMenu';
 import { dialog } from '../ui/dialogs';
 import { useExpanded } from './expanded';
 import { hiddenByRules, parseRules } from './hiddenRules';
+import { dirOfRow, edgeScrollSpeed, movedPath, resolveDrop, type DropResult } from './dropTarget';
 import {
   classify,
   displayName,
@@ -117,6 +118,20 @@ const parentDir = (path: string | null): string =>
  */
 export const display = (e: Entry): string => (e.isDir ? e.name : displayName(e.name));
 
+/** How long the pointer rests on a closed folder, while dragging, before the folder opens (ms). */
+const AUTO_EXPAND_MS = 700;
+
+/** A compact drag image: the name of what is dragged (the default is a screenshot of the whole row). */
+function setDragGhost(e: React.DragEvent, label: string): void {
+  if (typeof e.dataTransfer.setDragImage !== 'function') return;
+  const ghost = document.createElement('div');
+  ghost.className = 'tree-drag-ghost';
+  ghost.textContent = label;
+  document.body.appendChild(ghost);
+  e.dataTransfer.setDragImage(ghost, -10, -10);
+  setTimeout(() => ghost.remove(), 0);
+}
+
 async function guard(p: Promise<unknown>): Promise<void> {
   try {
     await p;
@@ -142,7 +157,22 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // The drag in progress over the tree: where it would land, and where the pointer is (for the hint).
+  const [drop, setDrop] = useState<{
+    result: DropResult;
+    x: number;
+    y: number;
+    /** The name of what is dragged, when it comes from this tree. */
+    name: string;
+  } | null>(null);
+  /** The path being moved, while the core renames it. */
+  const [pending, setPending] = useState<string | null>(null);
+  /** The path dragged from this tree (the browser reveals a drag's data only on drop). */
+  const dragFrom = useRef<string | null>(null);
+  /** A closed folder the pointer rests on, opened after a moment. */
+  const hoverOpen = useRef<{ path: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const scrollSpeed = useRef(0);
+  const scrollFrame = useRef<number | null>(null);
   const info = useSync((st) => infoOf(st, vaultId));
   const sharingOn = useManaged((m) => featureOn(m.features, 'sharing'));
   const readOnly = info.readOnly;
@@ -235,16 +265,87 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
       return;
     await guard(deleteEntry(entry.path));
   };
+  // Every path of the vault, the hidden ones too: a move never lands on a name already taken.
+  const existing = useMemo(() => new Set(entries.map((e) => e.path)), [entries]);
   const move = async (from: string, intoDir: string) => {
-    if (readOnly) return;
-    const name = from.slice(from.lastIndexOf('/') + 1);
-    const to = (intoDir ? intoDir + '/' : '') + name;
-    if (to === from || intoDir === from || intoDir.startsWith(from + '/')) return;
-    await guard(
-      renameEntry(from, to, ({ notes, links }) =>
-        dialog.confirm(t('sidebar.rename'), t('sidebar.confirmLinkUpdate', { links, notes })),
-      ),
+    if (!resolveDrop(from, intoDir, existing, readOnly).ok) return;
+    // Not optimistic: the tree changes when the core has renamed, so a failure leaves nothing to undo.
+    setPending(from);
+    try {
+      await guard(
+        renameEntry(from, movedPath(from, intoDir), ({ notes, links }) =>
+          dialog.confirm(t('sidebar.rename'), t('sidebar.confirmLinkUpdate', { links, notes })),
+        ),
+      );
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const clearHoverOpen = (): void => {
+    if (hoverOpen.current) clearTimeout(hoverOpen.current.timer);
+    hoverOpen.current = null;
+  };
+  const stopScroll = (): void => {
+    scrollSpeed.current = 0;
+    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = null;
+  };
+  const runScroll = (): void => {
+    const el = scroller.current;
+    if (!el || scrollSpeed.current === 0) {
+      scrollFrame.current = null;
+      return;
+    }
+    el.scrollTop += scrollSpeed.current;
+    scrollFrame.current = requestAnimationFrame(runScroll);
+  };
+  const endDrag = (): void => {
+    setDrop(null);
+    clearHoverOpen();
+    stopScroll();
+  };
+  useEffect(
+    () => () => {
+      if (hoverOpen.current) clearTimeout(hoverOpen.current.timer);
+      if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    },
+    [],
+  );
+  /** Shows where a drag over the tree would land; only a valid destination accepts the drop. */
+  const showDrop = (dir: string, e: React.DragEvent): DropResult => {
+    const result = resolveDrop(dragFrom.current, dir, existing, readOnly);
+    if (result.ok) e.preventDefault();
+    e.dataTransfer.dropEffect = result.ok ? 'move' : 'none';
+    const { clientX: x, clientY: y } = e;
+    const dragged = entries.find((it) => it.path === dragFrom.current);
+    const name = dragged ? display(dragged) : '';
+    setDrop((d) =>
+      d &&
+      d.result.dir === result.dir &&
+      d.result.reason === result.reason &&
+      Math.abs(d.x - x) < 3 &&
+      Math.abs(d.y - y) < 3
+        ? d
+        : { result, x, y, name },
     );
+    return result;
+  };
+  const dropHint = (r: DropResult, name: string): string => {
+    switch (r.reason) {
+      case 'self':
+        return t('sidebar.dropSelf');
+      case 'descendant':
+        return t('sidebar.dropDescendant');
+      case 'same-parent':
+        return t('sidebar.dropSameFolder');
+      case 'exists':
+        return t('sidebar.dropExists', { name });
+      case 'read-only':
+        return t('sidebar.dropReadOnly');
+      default:
+        return r.dir ? t('sidebar.dropInto', { dir: r.dir }) : t('sidebar.dropIntoRoot');
+    }
   };
 
   const recoveryItem = (entry: Entry): MenuItem => ({
@@ -444,6 +545,15 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
     e.stopPropagation();
   };
 
+  // The destination folder of the drag is marked, and its visible content banded; a refused one too.
+  const dropClass = (path: string): string => {
+    if (!drop) return '';
+    const { dir, ok, reason } = drop.result;
+    if (!ok) return path === dir && reason !== 'same-parent' && dir !== '' ? 'drop-invalid' : '';
+    if (path === dir) return 'drop';
+    return dir !== '' && path.startsWith(dir + '/') ? 'drop-band' : '';
+  };
+
   const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const last = Math.min(rows.length, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN);
   const renderRows = () =>
@@ -464,25 +574,51 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
             'node',
             entry.isDir ? 'folder' : 'file',
             activePath === entry.path ? 'active' : '',
-            dropTarget === entry.path ? 'drop' : '',
+            dropClass(entry.path),
             ruleHidden.has(entry.path) ? 'rule-hidden' : '',
+            pending === entry.path ? 'pending' : '',
           ]
             .filter(Boolean)
             .join(' ')}
           style={{ paddingLeft: 8 + depth * 14, height: ROW_HEIGHT, boxSizing: 'border-box' }}
           draggable={!readOnly}
-          onDragStart={(e) => e.dataTransfer.setData(DRAG_PATH, entry.path)}
-          onDragOver={(e) => {
-            if (!entry.isDir || !e.dataTransfer.types.includes(DRAG_PATH)) return;
-            e.preventDefault();
-            setDropTarget(entry.path);
+          onDragStart={(e) => {
+            dragFrom.current = entry.path;
+            e.dataTransfer.setData(DRAG_PATH, entry.path);
+            // copy too: a drawing takes a dragged file as an embed (DrawingEditor).
+            e.dataTransfer.effectAllowed = 'copyMove';
+            setDragGhost(e, display(entry));
           }}
-          onDragLeave={() => setDropTarget((d) => (d === entry.path ? null : d))}
+          onDragEnd={() => {
+            dragFrom.current = null;
+            endDrag();
+          }}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes(DRAG_PATH)) return;
+            // The row decides: the tree below must not turn it into a drop on the root.
+            e.stopPropagation();
+            const result = showDrop(dirOfRow(entry), e);
+            if (entry.isDir && !open && result.ok) {
+              if (hoverOpen.current?.path !== entry.path) {
+                clearHoverOpen();
+                const path = entry.path;
+                hoverOpen.current = {
+                  path,
+                  timer: setTimeout(() => {
+                    hoverOpen.current = null;
+                    if (!useExpanded.getState().open.has(path)) toggle(path);
+                  }, AUTO_EXPAND_MS),
+                };
+              }
+            } else if (hoverOpen.current?.path !== entry.path) clearHoverOpen();
+          }}
           onDrop={(e) => {
             e.preventDefault();
-            setDropTarget(null);
+            e.stopPropagation();
             const from = e.dataTransfer.getData(DRAG_PATH);
-            if (from && entry.isDir) void move(from, entry.path);
+            dragFrom.current = null;
+            endDrag();
+            if (from) void move(from, dirOfRow(entry));
           }}
           onClick={(e) =>
             entry.isDir
@@ -543,7 +679,7 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
         ref={scroller}
         role="tree"
         aria-label={t('sidebar.files')}
-        className={`content tree ${dropTarget === '' ? 'drop' : ''}`}
+        className={`content tree ${drop?.result.ok && drop.result.dir === '' ? 'drop' : ''}`}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -575,16 +711,30 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
             ],
           });
         }}
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes(DRAG_PATH)) {
-            e.preventDefault();
-            setDropTarget('');
-          }
+        onDragOverCapture={(e) => {
+          // Auto-scroll near the edges, whatever row is under the pointer.
+          if (!e.dataTransfer.types.includes(DRAG_PATH)) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          scrollSpeed.current = r.height > 0 ? edgeScrollSpeed(e.clientY, r.top, r.bottom) : 0;
+          if (scrollSpeed.current === 0) stopScroll();
+          else if (scrollFrame.current === null)
+            scrollFrame.current = requestAnimationFrame(runScroll);
         }}
-        onDragLeave={() => setDropTarget(null)}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(DRAG_PATH)) return;
+          clearHoverOpen();
+          showDrop('', e);
+        }}
+        onDragLeave={(e) => {
+          // Moving between rows also leaves: only leaving the tree ends the feedback.
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+          endDrag();
+        }}
         onDrop={(e) => {
+          e.preventDefault();
           const from = e.dataTransfer.getData(DRAG_PATH);
-          setDropTarget(null);
+          dragFrom.current = null;
+          endDrag();
           if (from) void move(from, '');
         }}
       >
@@ -593,6 +743,18 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
             {renderRows()}
           </div>
         </div>
+      </div>
+      {drop && (
+        <div
+          className={`tree-drop-hint${drop.result.ok ? '' : ' invalid'}`}
+          style={{ left: drop.x + 14, top: drop.y + 14 }}
+          aria-hidden="true"
+        >
+          {dropHint(drop.result, drop.name)}
+        </div>
+      )}
+      <div className="sr-only" aria-live="polite">
+        {drop ? dropHint(drop.result, drop.name) : ''}
       </div>
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />

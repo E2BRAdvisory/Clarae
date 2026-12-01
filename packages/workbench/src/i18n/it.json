@@ -54,6 +54,13 @@
     "noHiddenFolderRules": "Nessuna cartella da nascondere: aggiungi le regole in Impostazioni › File e link",
     "hiddenFolderCount_one": "{{count}} cartella nascosta",
     "hiddenFolderCount_other": "{{count}} cartelle nascoste",
+    "dropInto": "Sposta in {{dir}}",
+    "dropIntoRoot": "Sposta nella radice del vault",
+    "dropSelf": "Non consentito: una cartella non può andare dentro sé stessa",
+    "dropDescendant": "Non consentito: una cartella non può andare in una sua sottocartella",
+    "dropSameFolder": "È già in questa cartella",
+    "dropExists": "Non consentito: qui esiste già «{{name}}»",
+    "dropReadOnly": "Il vault è in sola lettura",
     "newDrawing": "Nuovo disegno",
     "newCanvas": "Nuova lavagna",
     "bookmarks": "Segnalibri"

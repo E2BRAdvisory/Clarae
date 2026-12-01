@@ -1140,11 +1140,15 @@ features:
       desktop:
         - packages/workbench/src/sidebar/trees.test.ts
         - packages/workbench/src/sidebar/explorerCollapsed.test.tsx
+        - packages/workbench/src/sidebar/dropTarget.test.ts
+        - packages/workbench/src/sidebar/explorerDnd.test.tsx
         - packages/workbench/src/embeds/media.test.ts
         - packages/workbench/src/app/rename.test.ts
         - apps/desktop/frontend/e2e/keyboard.spec.ts
+        - apps/desktop/frontend/e2e/explorer.spec.ts
       workbench:
         - apps/desktop/frontend/e2e/keyboard.spec.ts
+        - apps/desktop/frontend/e2e/explorer.spec.ts
     notes: i nomi senza estensione per tutti i file che si aprono in una scheda (`openTarget`, `splitName`), solo per gli altri l'estensione resta visibile (ADR-0063)
 
   - id: files.hidden-folders

@@ -54,6 +54,13 @@
     "noHiddenFolderRules": "No folders to hide: add rules in Settings › Files & links",
     "hiddenFolderCount_one": "{{count}} hidden folder",
     "hiddenFolderCount_other": "{{count}} hidden folders",
+    "dropInto": "Move to {{dir}}",
+    "dropIntoRoot": "Move to the root of the vault",
+    "dropSelf": "Not allowed: a folder cannot go inside itself",
+    "dropDescendant": "Not allowed: a folder cannot go into one of its subfolders",
+    "dropSameFolder": "Already in this folder",
+    "dropExists": "Not allowed: “{{name}}” already exists here",
+    "dropReadOnly": "The vault is read-only",
     "newDrawing": "New drawing",
     "newCanvas": "New canvas",
     "bookmarks": "Bookmarks"

@@ -1,4 +1,24 @@
-import { expect, test, openVault, readVaultFile } from './support';
+import type { Locator } from '@playwright/test';
+import { expect, test, listVaultFiles, openVault, readVaultFile } from './support';
+
+/**
+ * Like dragAndDrop of support.ts, but the source is held as an element handle: a row the move takes
+ * out of the tree is gone before dragend, and a locator would wait for it.
+ */
+async function dragOnto(source: Locator, target: Locator): Promise<void> {
+  const box = await target.boundingBox();
+  if (!box) throw new Error('drop target is not visible');
+  const point = { clientX: box.x + 20, clientY: box.y + box.height / 2 };
+  const src = await source.elementHandle();
+  const page = source.page();
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await src.dispatchEvent('dragstart', { dataTransfer });
+  for (const type of ['dragenter', 'dragover', 'drop'] as const)
+    await target.dispatchEvent(type, { dataTransfer, ...point });
+  await src.dispatchEvent('dragend', { dataTransfer });
+  await dataTransfer.dispose();
+  await src.dispose();
+}
 
 test('folders hidden by name, and the eye button left of the sort menu', async ({ page }) => {
   await openVault(page, {
@@ -37,4 +57,27 @@ test('folders hidden by name, and the eye button left of the sort menu', async (
   await expect
     .poll(async () => readVaultFile(page, '.clarae/editor.json'))
     .toContain('startsWith::_');
+});
+
+test('drag and drop moves into a folder, once, and refuses a folder into its subfolder', async ({
+  page,
+}) => {
+  await openVault(page, {
+    'Loose.md': '# Loose',
+    'Projects/Alpha/plan.md': '# Plan',
+  });
+  const tree = page.getByRole('tree');
+  const item = (name: RegExp) => tree.getByRole('treeitem', { name });
+
+  // A note dropped on a folder goes into it (and not, as well, to the root of the vault).
+  await dragOnto(item(/Loose/), item(/Projects/));
+  await expect.poll(async () => listVaultFiles(page)).toContain('Projects/Loose.md');
+  expect(await listVaultFiles(page)).not.toContain('Loose.md');
+
+  // A folder dropped on its own subfolder stays where it is.
+  await item(/Projects/).click();
+  await expect(item(/Alpha/)).toBeVisible();
+  await dragOnto(item(/^Projects/), item(/Alpha/));
+  await page.waitForTimeout(300);
+  expect(await listVaultFiles(page)).toContain('Projects/Alpha/plan.md');
 });
