@@ -4,7 +4,9 @@ import {
   aging,
   ageOf,
   buildBoard,
+  clampProgress,
   dueInfo,
+  estimateOf,
   moveProps,
   nextPriority,
   parsePriority,
@@ -20,6 +22,7 @@ const opts: KanbanOptions = {
   due: 'due',
   statusChanged: 'status_changed',
   order: 'order',
+  progress: 'progress',
   meta: ['effort'],
   dueWarnDays: 7,
   doneColumns: ['Done'],
@@ -28,6 +31,8 @@ const opts: KanbanOptions = {
 
 const ids = [
   'file.name',
+  'file.heading',
+  'progress',
   'status',
   'priority',
   'due',
@@ -125,6 +130,7 @@ describe('aging ring and due rail', () => {
     statusChanged: null,
     mtime: null,
     order: null,
+    progress: 0,
     meta: [],
     ...c,
   });
@@ -166,6 +172,7 @@ describe('moving cards', () => {
     statusChanged: null,
     mtime: null,
     order,
+    progress: 0,
     meta: [],
   });
 
@@ -189,5 +196,108 @@ describe('moving cards', () => {
       order: 3,
     });
     expect(moveProps(opts, 'status', 'Todo', false, 2.5, now)).toEqual({ order: 2.5 });
+  });
+});
+
+describe('the title and the progress of a card', () => {
+  it('takes the title from file.heading, else from the name', () => {
+    const lanes = buildBoard(
+      result([
+        { path: 'a.md', status: 'Todo', 'file.heading': 'The real title' },
+        { path: 'b.md', status: 'Todo' },
+      ]),
+      now,
+    );
+    expect(lanes[0]!.cards.map((c) => c.title).sort()).toEqual(['The real title', 'b']);
+  });
+
+  it('limits the progress to 0–100 and reads a missing or odd one as 0', () => {
+    expect(clampProgress(45)).toBe(45);
+    expect(clampProgress(250)).toBe(100);
+    expect(clampProgress(-5)).toBe(0);
+    expect(clampProgress('60')).toBe(60);
+    expect(clampProgress('soon')).toBe(0);
+    expect(clampProgress(undefined)).toBe(0);
+    const lanes = buildBoard(
+      result([
+        { path: 'a.md', status: 'Todo', progress: 140 },
+        { path: 'b.md', status: 'Todo', progress: 35 },
+        { path: 'c.md', status: 'Todo' },
+      ]),
+      now,
+    );
+    const by = Object.fromEntries(lanes[0]!.cards.map((c) => [c.title, c.progress]));
+    expect(by).toEqual({ a: 100, b: 35, c: 0 });
+  });
+
+  it('keeps the order of the engine when sort rules are active', () => {
+    const res = result([
+      { path: 'z.md', status: 'Todo', order: 2 },
+      { path: 'a.md', status: 'Todo', order: 1 },
+    ]);
+    expect(buildBoard(res, now)[0]!.cards.map((c) => c.title)).toEqual(['a', 'z']);
+    expect(buildBoard(res, now, true)[0]!.cards.map((c) => c.title)).toEqual(['z', 'a']);
+  });
+});
+
+describe('estimateOf', () => {
+  const card = (c: Partial<Card>): Card => ({
+    path: 'a.md',
+    hash: '',
+    title: 'a',
+    priority: null,
+    due: null,
+    statusChanged: '2026-03-05', // ten days before now
+    mtime: null,
+    order: null,
+    progress: 0,
+    meta: [],
+    ...c,
+  });
+
+  it('is done at 100%, whatever the due date', () => {
+    expect(estimateOf(card({ progress: 100, due: '2026-03-01' }), now).risk).toBe('done');
+  });
+
+  it('is late when the due date has passed', () => {
+    const e = estimateOf(card({ progress: 10, due: '2026-03-10' }), now);
+    expect(e).toMatchObject({ daysToDue: -5, risk: 'late' });
+  });
+
+  it('is late when the projected end falls after the due date', () => {
+    // 50% in 10 days: 10 more days are needed, 5 are left.
+    const e = estimateOf(card({ progress: 50, due: '2026-03-20' }), now);
+    expect(e).toMatchObject({ daysToDue: 5, projectedDays: 10, risk: 'late' });
+  });
+
+  it('is at risk inside the warning window when the pace is enough', () => {
+    // 80% in 10 days: 2.5 more days, 7 are left (the window is 7 days).
+    const e = estimateOf(card({ progress: 80, due: '2026-03-22' }), now, 7);
+    expect(e).toMatchObject({ daysToDue: 7, projectedDays: 2.5, risk: 'warn' });
+  });
+
+  it('is ok when the due date is far and the pace is enough', () => {
+    const e = estimateOf(card({ progress: 50, due: '2026-03-30' }), now, 7);
+    expect(e).toMatchObject({ daysToDue: 15, projectedDays: 10, risk: 'ok' });
+  });
+
+  it('has no projection without progress or without a date to count from', () => {
+    expect(estimateOf(card({ progress: 0, due: '2026-03-30' }), now)).toMatchObject({
+      projectedDays: null,
+      risk: 'ok',
+    });
+    expect(
+      estimateOf(card({ progress: 30, statusChanged: null, mtime: null, due: '2026-03-30' }), now)
+        .projectedDays,
+    ).toBeNull();
+    expect(estimateOf(card({ progress: 30 }), now)).toMatchObject({ daysToDue: null, risk: 'ok' });
+  });
+
+  it('counts at least one day, so a card that has just entered its status is not infinitely fast', () => {
+    const e = estimateOf(
+      card({ progress: 50, statusChanged: '2026-03-15', due: '2026-03-30' }),
+      now,
+    );
+    expect(e.projectedDays).toBe(1);
   });
 });

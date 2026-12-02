@@ -122,6 +122,10 @@ describe.each(Object.entries(themes))('the kanban colours of the %s theme', (_, 
     '--kanban-due-soon',
     '--kanban-due-imminent',
     '--kanban-due-overdue',
+    '--kanban-progress-ok',
+    '--kanban-progress-warn',
+    '--kanban-progress-late',
+    '--kanban-progress-done',
   ])('%s', (name) => {
     for (const surface of ['--bg', '--bg-secondary'])
       expect(

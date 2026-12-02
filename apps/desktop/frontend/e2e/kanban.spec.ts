@@ -2,6 +2,30 @@ import { expect, test, openVault, readVaultFile } from './support';
 
 const note = (fm: string) => `---\n${fm}\n---\nbody\n`;
 
+test('"New kanban" in the ribbon creates the kanban in the folder chosen in the explorer', async ({
+  page,
+}) => {
+  await openVault(page, {
+    'Notes/Open.md': note('status: Todo'),
+    'Projects/Tasks/One.md': note('status: Doing'),
+  });
+  const tree = page.getByRole('tree');
+  // Without a chosen folder: the folder of the active document.
+  await tree.getByRole('treeitem', { name: /Notes/ }).click();
+  await tree.getByRole('treeitem', { name: /Open/ }).click();
+  await page.getByRole('button', { name: 'New kanban' }).click();
+  await expect.poll(async () => readVaultFile(page, 'Notes/Kanban.base')).toContain('type: kanban');
+
+  // A folder clicked in the explorer wins over the active document.
+  await tree.getByRole('treeitem', { name: /Projects/ }).click();
+  await tree.getByRole('treeitem', { name: /Tasks/ }).click();
+  await expect(tree.getByRole('treeitem', { name: /Tasks/ })).toHaveClass(/selected/);
+  await page.getByRole('button', { name: 'New kanban' }).click();
+  await expect
+    .poll(async () => readVaultFile(page, 'Projects/Tasks/Kanban.base'))
+    .toContain('type: kanban');
+});
+
 test('add a kanban from the context menu, move a card, cycle its priority and open it', async ({
   page,
 }) => {
@@ -56,4 +80,30 @@ test('add a kanban from the context menu, move a card, cycle its priority and op
   });
   await card('Write spec').click({ position: { x: 120, y: 30 } });
   await expect(page.getByRole('tab', { name: /Write spec/ })).toBeVisible();
+});
+
+test('a card is titled by the H1 of its note and its slider writes the progress', async ({
+  page,
+}) => {
+  await openVault(page, {
+    'Work/spec.md': `---\nstatus: Todo\nprogress: 10\n---\n# Write the spec\nsecret body text\n`,
+  });
+  const tree = page.getByRole('tree');
+  await tree.getByRole('treeitem', { name: /Work/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add kanban' }).click();
+  await expect.poll(async () => readVaultFile(page, 'Work/Kanban.base')).toContain('type: kanban');
+
+  const card = page.getByRole('listitem', { name: 'Write the spec', exact: true });
+  // The index is asynchronous: the card comes once the note is indexed.
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByText('secret body text')).toHaveCount(0);
+
+  // The keys move the slider by 5; the write follows a quiet moment, and the note keeps its body.
+  const slider = card.getByRole('slider');
+  await expect(slider).toHaveAttribute('aria-valuetext', '10%');
+  await slider.focus();
+  await slider.press('ArrowRight');
+  await expect.poll(async () => readVaultFile(page, 'Work/spec.md')).toMatch(/progress: 15\b/);
+  expect(await readVaultFile(page, 'Work/spec.md')).toContain('secret body text');
+  await expect(page.getByRole('tab', { name: /spec/ })).toHaveCount(0);
 });

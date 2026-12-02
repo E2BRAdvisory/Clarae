@@ -28,6 +28,7 @@ export interface MetaChip {
 export interface Card {
   path: string;
   hash: string;
+  /** The first H1 of the note (file.heading), else its name. */
   title: string;
   priority: Priority | null;
   /** YYYY-MM-DD or an ISO date-time, as stored. */
@@ -36,6 +37,8 @@ export interface Card {
   /** The file's modification time: what the aging ring counts from without statusChanged. */
   mtime: string | null;
   order: number | null;
+  /** The progress of the task, 0–100 (0 when the note has none). */
+  progress: number;
   meta: MetaChip[];
 }
 
@@ -87,6 +90,40 @@ export function aging(days: number): { fraction: number; level: 0 | 1 | 2 | 3 | 
   return { fraction: Math.min(1, days / AGING_SCALE_DAYS), level };
 }
 
+/** A progress as stored (a number, or text that reads as one), limited to 0–100; 0 when it is none. */
+export function clampProgress(v: unknown): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+}
+
+export type Risk = 'ok' | 'warn' | 'late' | 'done';
+
+/**
+ * The estimate of a task: the days to the due date (negative when past; null without one), the days
+ * the rest of the work needs at the speed so far (progress per day since the card entered its status;
+ * null while there is no progress to measure), and the risk. A task is late when it is overdue or its
+ * projected end falls after the due date, at risk inside the warning window, done at 100%.
+ */
+export function estimateOf(
+  card: Card,
+  now: Date,
+  warnDays = 7,
+): { daysToDue: number | null; projectedDays: number | null; risk: Risk } {
+  const dueDay = card.due ? dayOf(card.due) : null;
+  const daysToDue = dueDay ? daysBetween(now, dueDay) : null;
+  if (card.progress >= 100) return { daysToDue, projectedDays: 0, risk: 'done' };
+  const age = ageOf(card, now);
+  // At least one day has gone by: a card that entered its status today has not a speed of infinity.
+  const speed = age && card.progress > 0 ? card.progress / Math.max(1, age.days) : 0;
+  const projectedDays = speed > 0 ? (100 - card.progress) / speed : null;
+  let risk: Risk = 'ok';
+  if (daysToDue !== null) {
+    if (daysToDue < 0 || (projectedDays !== null && projectedDays > daysToDue)) risk = 'late';
+    else if (daysToDue <= warnDays) risk = 'warn';
+  }
+  return { daysToDue, projectedDays, risk };
+}
+
 export type DueState = 'far' | 'soon' | 'imminent' | 'overdue';
 
 /**
@@ -115,7 +152,7 @@ const text = (c: BaseCell | undefined): string | null => {
 };
 
 /** The board of a kanban run: the lanes in their order, the cards in theirs. */
-export function buildBoard(res: BaseResult, now: Date): Lane[] {
+export function buildBoard(res: BaseResult, now: Date, sorted = false): Lane[] {
   const opts = res.kanban;
   if (!opts) return [];
   const col = new Map(res.columns.map((c, i) => [c.id, i]));
@@ -136,16 +173,18 @@ export function buildBoard(res: BaseResult, now: Date): Lane[] {
   for (const row of res.rows) {
     const status = res.groupBy ? text(at(row.cells, res.groupBy)) : null;
     const name = at(row.cells, 'file.name');
+    const heading = text(at(row.cells, 'file.heading'));
     const order = Number(at(row.cells, opts.order)?.v);
     const card: Card = {
       path: row.path,
       hash: row.hash,
-      title: name?.k === 'link' ? splitLink(name.v).display : (text(name) ?? row.path),
+      title: heading ?? (name?.k === 'link' ? splitLink(name.v).display : (text(name) ?? row.path)),
       priority: parsePriority(at(row.cells, opts.priority)?.v),
       due: text(at(row.cells, opts.due)),
       statusChanged: text(at(row.cells, opts.statusChanged)),
       mtime: text(at(row.cells, 'file.mtime')),
       order: Number.isFinite(order) && at(row.cells, opts.order)?.k === 'number' ? order : null,
+      progress: clampProgress(at(row.cells, opts.progress)?.v),
       meta: opts.meta.flatMap((key) => {
         const value = text(at(row.cells, key));
         const c = res.columns[col.get(key) ?? -1];
@@ -162,7 +201,8 @@ export function buildBoard(res: BaseResult, now: Date): Lane[] {
     }
     l.cards.push(card);
   }
-  for (const l of lanes.values()) l.cards.sort(byPosition);
+  // With sort rules the engine's order stands; otherwise the positions of the cards rule.
+  if (!sorted) for (const l of lanes.values()) l.cards.sort(byPosition);
   // The listed columns first, then the other values as the engine grouped them, "no value" last.
   const listed = opts.columns.map((k) => lanes.get(k)!);
   const others = [...lanes.values()].filter((l) => l.key !== null && !opts.columns.includes(l.key));

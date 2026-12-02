@@ -26,10 +26,12 @@ export function KanbanView({ state, readOnly }: { state: BaseState; readOnly: bo
   const res = state.result as BaseResult;
   const opts = res.kanban!;
   // "Now" is taken with each result, so the ages and due dates follow every refresh.
+  // With sort rules in the view the engine's order stands, so the cards cannot be placed by hand.
+  const sorted = (state.info?.views[state.viewIndex]?.sort.length ?? 0) > 0;
   const { now, lanes } = useMemo(() => {
     const at = new Date();
-    return { now: at, lanes: buildBoard(res, at) };
-  }, [res]);
+    return { now: at, lanes: buildBoard(res, at, sorted) };
+  }, [res, sorted]);
   const [filter, setFilter] = useState<ReadonlySet<Priority>>(new Set());
   const [drop, setDrop] = useState<DropAt | null>(null);
   const dragged = useRef<{ card: Card; lane: string | null } | null>(null);
@@ -45,9 +47,9 @@ export function KanbanView({ state, readOnly }: { state: BaseState; readOnly: bo
     const changedLane = from !== to.key;
     // Dropped where it already was: nothing to write.
     const oldIndex = to.cards.findIndex((c) => c.path === card.path);
-    if (!changedLane && (oldIndex === index || oldIndex + 1 === index)) return;
+    if (!changedLane && (sorted || oldIndex === index || oldIndex + 1 === index)) return;
     const at = !changedLane && oldIndex >= 0 && oldIndex < index ? index - 1 : index;
-    const position = opts.order ? positionAt(others, Math.min(at, others.length)) : null;
+    const position = opts.order && !sorted ? positionAt(others, Math.min(at, others.length)) : null;
     const props = moveProps(opts, groupBy, to.key, changedLane, position, new Date());
     if (Object.keys(props).length) void state.setProps(card.path, card.hash, props);
   };
@@ -85,6 +87,11 @@ export function KanbanView({ state, readOnly }: { state: BaseState; readOnly: bo
             {t(`bases.kanban.priority_${p}`)}
           </button>
         ))}
+        {sorted && (
+          <span className="kanban-toolbar__note muted small" role="note">
+            {t('bases.kanban.sortedNote')}
+          </span>
+        )}
       </div>
       <div className="kanban-board">
         {lanes.map((lane, li) => {
@@ -109,7 +116,8 @@ export function KanbanView({ state, readOnly }: { state: BaseState; readOnly: bo
                   if (readOnly || !e.dataTransfer.types.includes(DRAG_CARD)) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
-                  const index = laneIndexAt(e.currentTarget, e.clientY);
+                  // No insertion mark while the sort rules decide the order inside the column.
+                  const index = sorted ? -1 : laneIndexAt(e.currentTarget, e.clientY);
                   setDrop((d) =>
                     d && d.lane === lane.key && d.index === index ? d : { lane: lane.key, index },
                   );
@@ -146,6 +154,11 @@ export function KanbanView({ state, readOnly }: { state: BaseState; readOnly: bo
                       onPriority={(next) =>
                         void state.setProps(card.path, card.hash, {
                           [opts.priority.replace(/^note\./, '')]: next,
+                        })
+                      }
+                      onProgress={(value) =>
+                        state.setProps(card.path, card.hash, {
+                          [opts.progress.replace(/^note\./, '')]: value,
                         })
                       }
                       onKeyMove={(delta) => {

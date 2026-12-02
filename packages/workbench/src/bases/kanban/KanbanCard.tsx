@@ -1,7 +1,21 @@
-// A card of the kanban view (ADR-0072): the priority chevron (top left, a click cycles it), the title
-// (a click on the card opens the note in a new tab), the meta chips, the aging ring and the due rail.
+// A card of the kanban view (ADR-0072): the priority chevron (top left, a click cycles it), the title (the
+// first H1 of the note; a click on the card opens it in a new tab), the aging ring (top right), the due
+// badge, the meta chips and the progress slider with the pill of the estimate. No body of the note.
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { aging, ageOf, dueInfo, nextPriority, type Card, type Priority } from './model';
+import {
+  aging,
+  ageOf,
+  dayOf,
+  estimateOf,
+  isoDay,
+  nextPriority,
+  type Card,
+  type Priority,
+} from './model';
+
+/** Quiet time after the last key press on the slider before the progress is written. */
+export const PROGRESS_WRITE_MS = 400;
 
 function Chevron({ priority }: { priority: Priority | null }) {
   // One chevron for medium and low, two for high; a dashed one when there is no priority.
@@ -39,28 +53,116 @@ function AgingRing({ days, estimated }: { days: number; estimated: boolean }) {
           transform="rotate(-90 9 9)"
         />
       </svg>
+      <span className="kanban-ring__caption">{t('bases.kanban.inStatus', { count: days })}</span>
     </span>
   );
 }
 
-function DueRail({ due, now, warnDays }: { due: string; now: Date; warnDays: number }) {
+function ProgressFooter({
+  card,
+  now,
+  warnDays,
+  readOnly,
+  onProgress,
+  onSliding,
+}: {
+  card: Card;
+  now: Date;
+  warnDays: number;
+  readOnly: boolean;
+  /** Writes the progress; resolves false when the write failed. */
+  onProgress: (value: number) => Promise<boolean>;
+  onSliding: (sliding: boolean) => void;
+}) {
   const { t } = useTranslation();
-  const info = dueInfo(due, now, warnDays);
-  if (!info) return null;
+  const [value, setValue] = useState(card.progress);
+  const latest = useRef(value);
+  const pointer = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stored = useRef(card.progress);
+
+  // A reload (or the rollback of a failed write) puts the stored value back.
+  useEffect(() => {
+    stored.current = card.progress;
+    if (!pointer.current && timer.current === undefined) {
+      latest.current = card.progress;
+      setValue(card.progress);
+    }
+  }, [card.progress, card.hash]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const commit = (): void => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const next = latest.current;
+    if (next === stored.current) return;
+    void onProgress(next).then((ok) => {
+      if (!ok) {
+        latest.current = stored.current;
+        setValue(stored.current);
+      }
+    });
+  };
+
+  const est = estimateOf({ ...card, progress: value }, now, warnDays);
   const label =
-    info.daysLeft < 0
-      ? t('bases.kanban.overdue', { count: -info.daysLeft })
-      : info.daysLeft === 0
-        ? t('bases.kanban.dueToday')
-        : t('bases.kanban.dueIn', { count: info.daysLeft });
-  const pct = `${Math.round(info.position * 100)}%`;
+    est.risk === 'done'
+      ? t('bases.kanban.pillDone')
+      : est.daysToDue === null
+        ? null
+        : est.daysToDue < 0
+          ? t('bases.kanban.pillOverdue', { count: -est.daysToDue })
+          : est.daysToDue === 0
+            ? t('bases.kanban.dueToday')
+            : t('bases.kanban.pillDueIn', { count: est.daysToDue });
+  const stop = (e: React.SyntheticEvent): void => e.stopPropagation();
   return (
-    <div className={`kanban-due ${info.state}`} title={due}>
-      <div className="rail" aria-hidden="true">
-        <div className="fill" style={{ width: pct }} />
-        <div className="marker" style={{ left: pct }} />
-      </div>
-      <span className="label">{label}</span>
+    <div className={`kanban-progress risk-${est.risk}`} onClick={stop} onKeyDown={stop}>
+      <input
+        type="range"
+        className="kanban-slider"
+        min={0}
+        max={100}
+        step={5}
+        value={value}
+        disabled={readOnly}
+        aria-label={t('bases.kanban.progressLabel', { title: card.title })}
+        aria-valuetext={`${value}%`}
+        draggable={false}
+        onDragStart={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onPointerDown={() => {
+          pointer.current = true;
+          onSliding(true);
+        }}
+        onPointerUp={() => {
+          pointer.current = false;
+          onSliding(false);
+          commit();
+        }}
+        onPointerCancel={() => {
+          pointer.current = false;
+          onSliding(false);
+          commit();
+        }}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          latest.current = next;
+          setValue(next);
+          // By the pointer the write waits for the release; by the keys, for a quiet moment.
+          if (!pointer.current) {
+            clearTimeout(timer.current);
+            timer.current = setTimeout(commit, PROGRESS_WRITE_MS);
+          }
+        }}
+        onBlur={() => {
+          if (timer.current !== undefined) commit();
+        }}
+      />
+      <span className="kanban-progress__value">{value}%</span>
+      {label && <span className="kanban-pill">{label}</span>}
     </div>
   );
 }
@@ -73,6 +175,7 @@ export function KanbanCard({
   onOpen,
   onPriority,
   onKeyMove,
+  onProgress,
   dragProps,
 }: {
   card: Card;
@@ -83,10 +186,14 @@ export function KanbanCard({
   onPriority: (next: Priority | null) => void;
   /** Alt+Left / Alt+Right move the card to the previous or next column. */
   onKeyMove: (delta: -1 | 1) => void;
+  /** The slider was released: writes the progress (0–100); resolves false on failure. */
+  onProgress: (value: number) => Promise<boolean>;
   dragProps: React.HTMLAttributes<HTMLDivElement>;
 }) {
   const { t } = useTranslation();
+  const [sliding, setSliding] = useState(false);
   const age = ageOf(card, now);
+  const dueDay = card.due ? dayOf(card.due) : null;
   const priorityName = card.priority
     ? t(`bases.kanban.priority_${card.priority}`)
     : t('bases.kanban.priority_none');
@@ -97,7 +204,7 @@ export function KanbanCard({
       tabIndex={0}
       data-path={card.path}
       aria-label={card.title}
-      draggable={!readOnly}
+      draggable={!readOnly && !sliding}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -129,6 +236,11 @@ export function KanbanCard({
         <span className="kanban-card__title">{card.title}</span>
         {age && <AgingRing days={age.days} estimated={age.estimated} />}
       </div>
+      {card.due && (
+        <span className="kanban-badge">
+          {t('bases.kanban.dueBadge', { date: dueDay ? isoDay(dueDay) : card.due })}
+        </span>
+      )}
       {card.meta.length > 0 && (
         <div className="kanban-card__meta">
           {card.meta.map((m) => (
@@ -138,7 +250,14 @@ export function KanbanCard({
           ))}
         </div>
       )}
-      {card.due && <DueRail due={card.due} now={now} warnDays={warnDays} />}
+      <ProgressFooter
+        card={card}
+        now={now}
+        warnDays={warnDays}
+        readOnly={readOnly}
+        onProgress={onProgress}
+        onSliding={setSliding}
+      />
     </div>
   );
 }

@@ -73,6 +73,10 @@
   --kanban-due-soon: #a16207;
   --kanban-due-imminent: #c2410c;
   --kanban-due-overdue: #b91c1c;
+  --kanban-progress-ok: #0f766e;
+  --kanban-progress-warn: #a16207;
+  --kanban-progress-late: #b91c1c;
+  --kanban-progress-done: #15803d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -117,6 +121,10 @@
     --kanban-due-soon: #fde047;
     --kanban-due-imminent: #fdba74;
     --kanban-due-overdue: #fca5a5;
+    --kanban-progress-ok: #5eead4;
+    --kanban-progress-warn: #fde047;
+    --kanban-progress-late: #fca5a5;
+    --kanban-progress-done: #86efac;
   }
 }
 
@@ -161,6 +169,10 @@
   --kanban-due-soon: #fde047;
   --kanban-due-imminent: #fdba74;
   --kanban-due-overdue: #fca5a5;
+  --kanban-progress-ok: #5eead4;
+  --kanban-progress-warn: #fde047;
+  --kanban-progress-late: #fca5a5;
+  --kanban-progress-done: #86efac;
 }
 
 /* The shared tokens of @clarae/ui (--nd-*, ADR-0043) with the workbench's values, so the nd-*

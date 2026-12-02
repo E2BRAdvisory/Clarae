@@ -86,7 +86,21 @@ export function availableColumns(
   propertyKeys: readonly string[],
 ): { id: string; label: string }[] {
   const out: { id: string; label: string }[] = [];
-  for (const f of ['name', 'path', 'folder', 'ext', 'size', 'ctime', 'mtime', 'tags', 'links'])
+  for (const f of [
+    'name',
+    'path',
+    'folder',
+    'ext',
+    'size',
+    'ctime',
+    'mtime',
+    'tags',
+    'links',
+    'heading',
+    'fullname',
+    'backlinks',
+    'embeds',
+  ])
     out.push({ id: `file.${f}`, label: `file.${f}` });
   for (const f of info.formulas) out.push({ id: `formula.${f.name}`, label: `formula.${f.name}` });
   for (const k of propertyKeys) out.push({ id: k, label: k });
