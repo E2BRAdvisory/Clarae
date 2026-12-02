@@ -6,6 +6,43 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-02
+
+Schermata iniziale, «Nuovo Kanban» dalla ribbon, Kanban gestito con filtri di sistema, card task e barra del tab (M34), desktop e workbench web. Nessuna migrazione del database del cloud e nessun cambiamento del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.2.0 lavorano con client e cloud 2.1.x e 2.0.x. Decisione: [ADR-0073](docs/adr/0073-kanban-gestito-filtri-di-sistema.md), **proposta**, da recepire in `Specifications.md` dall'owner (§2.2.1, basi, C.4).
+
+### Novità
+
+- **Schermata iniziale**: riempie la finestra con lo sfondo uniforme e la card del vault centrata.
+- **«Nuovo Kanban» nella ribbon**, prima di «Nuova base»: crea il file nella cartella cliccata nell'esplora file (finché il documento attivo non cambia), altrimenti in quella del documento attivo, altrimenti nella radice.
+- **Kanban gestito**: il file creato porta il marcatore `clarae: {kind: kanban}` e due filtri di sistema, `file.ext == 'md'` e `file.path.contains("<cartella>")`, che mostrano le note della sua cartella. I filtri non si tolgono né dal Filtro né dall'editor YAML (le righe sono bloccate; se si salva comunque, vengono ripristinati). Se il Kanban si sposta nell'app, il filtro segue; se si sposta da fuori, o un altro editor ne cambia i filtri, il filtro giusto vale subito e il file è riparato alla prima apertura. Un editor esterno che toglie il marcatore rende il file una base normale, che non si ripara. Un filtro dell'utente simile a quelli di sistema (per esempio un altro `file.path.contains`) resta: si riconosce come copia di sistema solo la coppia estensione + cartella. `contains` include anche le sottocartelle e le cartelle con lo stesso prefisso (`X/Tasks` e `X/Tasks2`).
+- **Card task**: titolo dal primo H1 della nota, senza corpo; anello «Nd in stato», badge della scadenza, slider dell'avanzamento (`progress`, 0–100 a passi di 5, anche da tastiera, scritto al rilascio) e pill «Scade tra Nd», «Scaduto da Nd» o «Fatto» colorata dal rischio, stimato dalla velocità di avanzamento. Con un Ordina attivo il riordino manuale delle card è disattivato.
+- **Barra del tab** (solo per i Kanban gestiti): **Vista** (configura, aggiungi, duplica, rimuovi; layout Tabella, Schede, Elenco, Kanban), contatore «N risultati», **Ordina** a più livelli, **Gruppo**, **Filtro** (Tutte le viste / Questa vista, tutte/almeno una/nessuna, gruppi annidati, espressione `</>`), **Proprietà** (cerca o crea, visibilità, nome visualizzato), **Cerca** nel testo e nel frontmatter delle note (e nell'H1) e **+ Nuovo**, che crea «Nuovo task.md» nella cartella del Kanban. Comandi: «Nuovo task nel Kanban», «Cerca nella base», «Aggiungi una vista alla base».
+- **Basi**: nuova vista **Elenco** (`list`); campi `file.heading`, `file.fullname`, `file.backlinks` e `file.embeds`; `file.ctime` è ora la data di creazione del file (macOS e Windows; altrove la modifica), esatta dopo che il file è reindicizzato. L'editor YAML delle basi è ora CodeMirror con evidenziazione.
+
+### Compatibilità
+
+- Le chiavi del frontmatter dei task restano in inglese: `status`, `priority`, `progress`, `due`, `order`, `status_changed` (il nome di `progress` si cambia con l'opzione `kanban.progress`). La scheda scrive `progress` e `order` nelle note che seleziona: restringere i filtri se hanno un altro significato.
+- Il marcatore `clarae` e le viste `list` e `kanban` sono ignorati o segnalati come non supportati da Obsidian e dai client precedenti; il file non si perde. Se un editor esterno toglie il marcatore, la base torna una base normale.
+- Aprire uno spostamento esterno su più dispositivi può far scrivere il file riparato una volta per dispositivo, con contenuto identico: nessun conflitto.
+- Migrazione dell'indice locale `0006_file_ctime` (`files.ctime_ns`), automatica; l'indice è derivato e si ricostruisce.
+
+### Contratti
+
+- `api/openapi.yaml`: `info.version` a 2.2.0 (stub rigenerati); nessuna operazione nuova né cambiata.
+- Binding del core (desktop e WebAssembly): `BasesAPI.WriteSource`, `BasesAPI.UpdateBase`, `BasesAPI.RunWithOptions` (ricerca di al massimo 512 byte), `BasesAPI.NewTaskContent`; `BasesAPI.Load` espone `managed`, `systemFilters` e `protectedLines`; patch di vista `setType` e `setFilters`; errore `base-system-filter`; le modifiche di una rinomina che riscrivono il filtro di un Kanban spostato hanno `kind: "kanban-system"` e non chiedono la conferma dei link.
+
+### Dipendenze
+
+- `yaml` passa a dipendenza di runtime di `@clarae/workbench`; nuova `@codemirror/lang-yaml`.
+
+### Documentazione
+
+- [ADR-0073](docs/adr/0073-kanban-gestito-filtri-di-sistema.md), sezione M34 della roadmap, registro di parità (`bases.kanban`) e guida utente delle basi.
+
+### Verificato
+
+Sull'albero della 2.2.0, nel giro di `task ci`: `lint`, `vet-windows`, `vet-linux`, typecheck, `vuln`, `wailsjs` e `test-go` verdi; `test-ts` verde tranne un test di tempi di un modulo che M34 non tocca (`editor/live/fidelity/perf.test.ts`, 20,7 s contro 15 s, con la macchina sotto carico: load average fino a 52), passato da solo; in un altro giro `test-go` si è fermato su un test di tempi di `internal/presence` (`TestMoveThrottleLatestWinsAndNoDuplicates`), anch'esso non toccato e passato da solo tre volte su tre. `conformance`, `test-wasm`, `test-core`, `web-budget` (workbench: iniziale 2148 kB su 2500, con l'editor YAML caricato a richiesta), `task parity` e `check-gen`, eseguiti uno per uno, sono verdi. Gli e2e Playwright `kanban.spec.ts`, `kanban-toolbar.spec.ts`, `explorer.spec.ts`, `welcome.spec.ts` e `templates.spec.ts` sono verdi su desktop-mock e sul core WebAssembly (`templates.spec.ts` falliva già sulla 2.1.0 sul core WebAssembly per un difetto dell'helper di lettura dei test, corretto). La matrice e2e completa, prima delle correzioni della revisione, aveva 552 test verdi. La revisione avversariale della milestone è stata fatta e i suoi rilievi corretti. Le prove manuali sull'app reale (`task run-desktop`) restano da fare.
+
 ## [2.1.0] - 2026-12-01
 
 Quattro evolutive dell'esplora file e delle basi (M33), desktop e workbench web: cartelle nascoste per nome, trascinamento più chiaro (con una correzione), icone personalizzate offline e vista Kanban. Nessuna migrazione del database e nessun cambiamento del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.1.0 lavorano con client e cloud 2.0.x. Decisioni: [ADR-0071](docs/adr/0071-icone-personalizzate-e-cartelle-nascoste.md) e [ADR-0072](docs/adr/0072-vista-kanban-delle-basi.md), **proposte**, da recepire in `Specifications.md` dall'owner (§2.2.1, §3.4.6, basi, C.4).
