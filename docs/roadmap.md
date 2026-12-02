@@ -1591,6 +1591,17 @@ Richiesta dell'owner del 2026-12-02: cinque evolutive sul Kanban di M33 e sulla 
 
 Rischi e sospesi: `file.path.contains` include sottocartelle e cartelle con lo stesso prefisso (`X/Tasks2`); una modifica da un editor esterno non si impedisce, il core la neutralizza a runtime e ripara il file al `Load`, con una scrittura per dispositivo; `file.ctime` è esatto solo dopo la reindicizzazione; mancano il riordino delle colonne trascinandole e un editor delle opzioni `kanban` oltre al YAML.
 
+## 13-octovicies. M35 — Kanban a tutta finestra
+
+Richiesta dell'owner del 2026-12-02, dopo la 2.2.0: la board del Kanban deve occupare sempre tutto lo spazio del tab, senza barre di scorrimento attorno; una vasca troppo lunga scorre in verticale al suo interno; la board scorre in orizzontale solo se le vasche (larghe almeno il 20%) non ci stanno; con un raggruppamento diverso da status non compaiono le vasche degli status.
+
+**Stato (2026-12-02): M35-S1 e M35-S2 fatte e committate per sessione, rilasciate come 2.2.1 (tag `v2.2.1`). Prove manuali con `task run-desktop` da fare.**
+
+| Sessione   | Contenuto                                                                                                                                                                                                                                                                                                                                                                                                    | Stato              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| **M35-S1** | Layout del Kanban: `.base-view.kanban-mode` senza scorrimento, board e vasche a tutta altezza, vasche di almeno un quinto della board con scorrimento verticale interno e orizzontale solo oltre cinque vasche; colonne e vasche «fatte» solo raggruppando per `status` (`groupsByStatus`), nessuno spostamento fra vasche di una proprietà dei file o di una formula (`writableGroup`); test unitari ed e2e | fatta (2026-12-02) |
+| **M35-S2** | Rilascio **2.2.1**: CHANGELOG, `info.version` di `api/openapi.yaml` con gli stub rigenerati, Compose, pentest-scope, questa sezione, tag                                                                                                                                                                                                                                                                     | fatta (2026-12-02) |
+
 ## 14. Trasversale: test e verifica
 
 | Livello            | Strumento                                                                         | Dove                                                       |

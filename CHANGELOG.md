@@ -6,6 +6,23 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-02
+
+Correzione del layout del Kanban (M35), desktop e workbench web. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.2.1 lavorano con client e cloud 2.2.0, 2.1.x e 2.0.x.
+
+### Correzioni
+
+- **Il Kanban occupa tutto lo spazio del tab**: la board si estende in larghezza e in altezza fino ai bordi, senza barre di scorrimento attorno. Una vasca con più card di quante ne entrino scorre in verticale al suo interno; ogni vasca è larga almeno un quinto della board, e la board scorre in orizzontale solo quando le vasche non ci stanno tutte (più di cinque).
+- **Raggruppamento diverso da status**: con il Gruppo su un'altra proprietà (per esempio la priorità o la cartella) le vasche sono solo i valori delle note; le colonne degli status (`kanban.columns`) e quelle «fatte» non compaiono più. Su una proprietà dei file o una formula una card non si sposta in un'altra vasca, perché il valore non si può scrivere nella nota.
+
+### Contratti
+
+- `api/openapi.yaml`: `info.version` a 2.2.1 (stub rigenerati); nessuna operazione nuova né cambiata.
+
+### Verificato
+
+Sull'albero della 2.2.1: test unitari e di componente delle basi, typecheck, eslint e prettier verdi; gli e2e Playwright `kanban.spec.ts` e `kanban-toolbar.spec.ts` (con due casi nuovi sul layout: la board a tutta altezza e larghezza con lo scorrimento dentro la vasca, e lo scorrimento orizzontale con sei vasche) verdi su desktop-mock e sul core WebAssembly; `task parity` e `check-gen` verdi. Le prove manuali sull'app reale (`task run-desktop`) restano da fare.
+
 ## [2.2.0] - 2026-12-02
 
 Schermata iniziale, «Nuovo Kanban» dalla ribbon, Kanban gestito con filtri di sistema, card task e barra del tab (M34), desktop e workbench web. Nessuna migrazione del database del cloud e nessun cambiamento del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.2.0 lavorano con client e cloud 2.1.x e 2.0.x. Decisione: [ADR-0073](docs/adr/0073-kanban-gestito-filtri-di-sistema.md), **proposta**, da recepire in `Specifications.md` dall'owner (§2.2.1, basi, C.4).
