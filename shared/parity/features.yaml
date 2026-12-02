@@ -1864,20 +1864,40 @@ features:
     title: Vista Kanban delle basi
     desktop:
       status: yes
-      commands: [bases:new-kanban]
-      bindings: [BasesAPI.NewKanbanContent, BasesAPI.UpdateProperties]
+      commands: [bases:new-kanban, bases:new-task, bases:focus-search, bases:add-view]
+      bindings:
+        [
+          BasesAPI.NewKanbanContent,
+          BasesAPI.NewTaskContent,
+          BasesAPI.RunWithOptions,
+          BasesAPI.UpdateBase,
+          BasesAPI.UpdateProperties,
+          BasesAPI.WriteSource,
+        ]
     workbench:
       status: yes
     tests:
       desktop:
         - packages/workbench/src/bases/kanban/model.test.ts
         - packages/workbench/src/bases/kanban/KanbanView.test.tsx
+        - packages/workbench/src/bases/toolbar/KanbanToolbar.test.tsx
+        - packages/workbench/src/bases/toolbar/ToolbarPopover.test.tsx
+        - packages/workbench/src/bases/toolbar/model.test.ts
         - apps/desktop/internal/bases/kanban_test.go
+        - apps/desktop/internal/bases/system_test.go
+        - apps/desktop/internal/bases/s3_test.go
+        - apps/desktop/internal/search/match_paths_test.go
+        - apps/desktop/internal/indexer/ctime_test.go
+        - apps/desktop/internal/app/bindings_bases_s3_test.go
+        - apps/desktop/internal/links/rename_kanban_test.go
         - apps/desktop/internal/app/bindings_bases_test.go
+        - apps/desktop/internal/app/bindings_bases_managed_test.go
         - apps/desktop/frontend/e2e/kanban.spec.ts
+        - apps/desktop/frontend/e2e/kanban-toolbar.spec.ts
       workbench:
         - apps/desktop/frontend/e2e/kanban.spec.ts
-    notes: tipo di vista `kanban` dei file `.base` (ADR-0072); colonne = valori della proprietà di `groupBy` (default `status`), card = note; lo spostamento scrive stato, data del cambio (`status_changed`) e posizione (`order`) in una sola scrittura con `expectedHash`; chevron della priorità, chip, anello dell'età e binario della scadenza
+        - apps/desktop/frontend/e2e/kanban-toolbar.spec.ts
+    notes: Kanban gestito (marcatore `clarae` con kind kanban e due filtri di sistema derivati dal percorso del file; `WriteSource` li ripristina); tipo di vista `kanban` dei file `.base` (ADR-0072); colonne = valori della proprietà di `groupBy` (default `status`), card = note; lo spostamento scrive stato, data del cambio (`status_changed`) e posizione (`order`) in una sola scrittura con `expectedHash`; chevron della priorità, chip, anello dell'età e binario della scadenza
 
   # ---- disegni (Excalidraw) ----------------------------------------------------------------------
   - id: drawing.edit

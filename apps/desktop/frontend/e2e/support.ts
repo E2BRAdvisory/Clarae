@@ -171,7 +171,9 @@ export async function readVaultFile(page: Page, path: string): Promise<string> {
       const vault = ((await app['VaultAPI']!['ListOpen']!()) as { id: string }[])[0];
       if (!vault) return '';
       try {
-        if (p.startsWith('.clarae/'))
+        // ReadConfig serves only the settings files at the top of .clarae; anything below it (the
+        // templates folder, for one) is read as any other file.
+        if (p.startsWith('.clarae/') && !p.slice('.clarae/'.length).includes('/'))
           return (await app['VaultAPI']!['ReadConfig']!(
             vault.id,
             p.slice('.clarae/'.length),

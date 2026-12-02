@@ -43,7 +43,15 @@ Non ci sono le funzioni dei plugin Excalidraw di terze parti che richiedono scri
 
 ## Basi (Bases)
 
-_Nuova base_ crea un file `.base`: una **vista tabellare** sulle note del vault, costruita sulle proprietà. Si scelgono colonne, filtri, ordinamenti e raggruppamenti; si possono modificare i valori direttamente nella tabella (la modifica scrive la proprietà nella nota). Il formato `.base` è condiviso con altri editor; le funzioni non supportate vengono segnalate invece di essere perse (il file non si rovina). Una base si può incorporare in una nota con `![[nome.base]]`.
+_Nuova base_ crea un file `.base`: una **vista tabellare** sulle note del vault, costruita sulle proprietà. Si scelgono colonne, filtri, ordinamenti e raggruppamenti; si possono modificare i valori direttamente nella tabella (la modifica scrive la proprietà nella nota). Il formato `.base` è condiviso con altri editor; le funzioni non supportate vengono segnalate invece di essere perse (il file non si rovina). Una base si può incorporare in una nota con `![[nome.base]]`. Oltre a tabella e schede, una base può avere una vista **Elenco** e una vista **Kanban**; il file si può modificare come testo YAML, con evidenziazione.
+
+### Kanban
+
+_Nuovo Kanban_ (pulsante della barra laterale sinistra, prima di _Nuova base_, o la palette) crea un file `.base` con una vista Kanban nella cartella selezionata nell'esplora file, oppure in quella del documento aperto, oppure nella radice. Le colonne sono i valori di `status` (`Todo`, `Doing`, `Done`), le card sono le note `.md` di quella cartella e delle sue sottocartelle; la card mostra il titolo (il primo titolo H1 della nota), la priorità, i giorni nello stato, la scadenza e uno slider di avanzamento (`progress`, da 0 a 100). Trascinare una card in un'altra colonna scrive `status`, `status_changed` e `order` nella nota. Le proprietà sono sempre in inglese: `status`, `priority` (`high`, `medium`, `low`), `progress`, `due`, `order`.
+
+La barra sopra la board ha **Vista**, **Ordina**, **Gruppo**, **Filtro**, **Proprietà**, **Cerca** (testo e proprietà delle note) e **+ Nuovo**, che crea «Nuovo task.md» nella cartella del Kanban.
+
+I due filtri di sistema (solo note `.md`, solo la cartella del Kanban) non si possono togliere: nel Filtro e nell'editor YAML sono righe bloccate e, se un altro editor li cambia, Clarae notanda li ripristina. Se spostate il Kanban, il filtro segue la nuova cartella. Attenzione: «nella cartella» include i percorsi con lo stesso prefisso (`Progetti/Task` include anche `Progetti/Task2`); aggiungete un filtro per escluderli.
 
 ## Vista grafo
 

@@ -196,7 +196,7 @@ Dal registro `shared/parity/features.yaml`. Desktop: yes 92, exception 2, consol
 | `canvas` Canvas | yes | yes | n/a |  | D: `canvas.spec.ts`, `model.test.ts`, `canvas_test.go` · W: **`canvas.spec.ts`** |
 | `presentations` Presentazioni Marp (.marp) | yes | yes | n/a | desktop (nota): editor della sorgente a tutta larghezza, tab Slideshow con le card delle slide (riordino, esclusione, note, impostazioni), presentazione a tutto schermo, export HTML, PDF e PPTX modificabile dai pulsanti del ribbon, con le slide escluse lasciate fuori (ADR-0047, ADR-0048) | D: `engine.test.ts`, `slides.test.ts`, `pptx.test.ts`, `Ribbon.test.tsx`, `MarpShow.test.tsx`, `MarpSlidesPanel.test.tsx`, `SlidesPanel.test.tsx`, `indexer_test.go`, `merge_test.go`, `marp.spec.ts` · W: **`marp.spec.ts`** |
 | `bases` Basi (viste tabellari delle note) | yes | partial | n/a | workbench: non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop | D: `BaseView.test.tsx`, `bases_test.go`, `bindings_bases_test.go` |
-| `bases.kanban` Vista Kanban delle basi | yes | yes | n/a | tipo di vista `kanban` dei file `.base` (ADR-0072); colonne = valori della proprietà di `groupBy` (default `status`), card = note; lo spostamento scrive stato, data del cambio (`status_changed`) e posizione (`order`) in una sola scrittura con `expectedHash`; chevron della priorità, chip, anello dell'età e binario della scadenza | D: `model.test.ts`, `KanbanView.test.tsx`, `kanban_test.go`, `bindings_bases_test.go`, `kanban.spec.ts` · W: **`kanban.spec.ts`** |
+| `bases.kanban` Vista Kanban delle basi | yes | yes | n/a | Kanban gestito (marcatore `clarae` con kind kanban e due filtri di sistema derivati dal percorso del file; `WriteSource` li ripristina); tipo di vista `kanban` dei file `.base` (ADR-0072); colonne = valori della proprietà di `groupBy` (default `status`), card = note; lo spostamento scrive stato, data del cambio (`status_changed`) e posizione (`order`) in una sola scrittura con `expectedHash`; chevron della priorità, chip, anello dell'età e binario della scadenza | D: `model.test.ts`, `KanbanView.test.tsx`, `KanbanToolbar.test.tsx`, `ToolbarPopover.test.tsx`, `model.test.ts`, `kanban_test.go`, `system_test.go`, `s3_test.go`, `match_paths_test.go`, `ctime_test.go`, `bindings_bases_s3_test.go`, `rename_kanban_test.go`, `bindings_bases_test.go`, `bindings_bases_managed_test.go`, `kanban.spec.ts`, `kanban-toolbar.spec.ts` · W: **`kanban.spec.ts`**, **`kanban-toolbar.spec.ts`** |
 | `drawing.edit` Disegni Excalidraw | yes | yes | n/a | workbench (nota): Excalidraw offline è verificato anche sulla build di produzione, con la CSP del workbench (e2e-security) | D: `drawing.spec.ts`, `drawing-tools.spec.ts`, `drawing-lifecycle.spec.ts`, `drawing-split.spec.ts`, `drawing-merge.spec.ts`, `bindings_merge_test.go`, `head_author_test.go`, `gesture.test.ts`, `active.test.ts`, `slidesStore.test.ts`, `serialize.test.ts`, `externalReload.test.ts`, `commands.test.tsx`, `describe.test.ts`, `drawing_test.go` · W: **`excalidraw-offline.spec.ts`**, **`drawing.spec.ts`**, **`drawing-tools.spec.ts`**, **`drawing-lifecycle.spec.ts`**, **`drawing-split.spec.ts`**, `drawing-merge.spec.ts` |
 | `drawing.scene-actions` Azioni sulla scena di un disegno (script Excalidraw) | yes | yes | n/a |  | D: `actions.test.ts`, `more.test.ts`, `drawing-actions.spec.ts`, `drawing-extra-tools.spec.ts` · W: **`drawing-actions.spec.ts`**, **`drawing-extra-tools.spec.ts`** |
 | `drawing.navigation` Navigazione di un disegno (zoom sulla selezione, mini-mappa) | yes | yes | n/a |  | D: `viewport.test.ts`, `uiPrefs.test.ts`, `geometry.test.ts`, `model.test.ts`, `drawing-navigation.spec.ts` · W: **`drawing-navigation.spec.ts`** |
@@ -215,9 +215,9 @@ Dal registro `shared/parity/features.yaml`. Desktop: yes 92, exception 2, consol
 | `admin.storage` Spazio, quote e limiti | console-only | console-only | yes | desktop: amministrazione, solo nella console — workbench: amministrazione, solo nella console — console (nota): la rotta /admin porta qui (prima pagina dell'amministrazione) | K: `Storage.test.tsx`, `Limits.test.tsx`, `admin.spec.ts` · C: `quota_test.go`, `admin_test.go` |
 | `admin.audit` Registro di audit | console-only | console-only | yes | desktop: amministrazione, solo nella console — workbench: amministrazione, solo nella console | K: `Audit.test.tsx` · C: `admin_test.go` |
 
-### Comandi (216)
+### Comandi (219)
 
-205 su 216 sono disponibili sul web; gli altri richiedono (`Command.requires`) una capability che il browser non ha. L'elenco viene dal registro a runtime (`packages/workbench/src/commands/parity.test.ts`), non dal sorgente; ogni comando dichiara la sua funzione (`Command.feature`, un `FeatureId` generato), che deve essere una di quelle che lo elencano.
+208 su 219 sono disponibili sul web; gli altri richiedono (`Command.requires`) una capability che il browser non ha. L'elenco viene dal registro a runtime (`packages/workbench/src/commands/parity.test.ts`), non dal sorgente; ogni comando dichiara la sua funzione (`Command.feature`, un `FeatureId` generato), che deve essere una di quelle che lo elencano.
 
 | Comando | Gruppo | Sul web | Funzione | Nota |
 | --- | --- | --- | --- | --- |
@@ -241,6 +241,9 @@ Dal registro `shared/parity/features.yaml`. Desktop: yes 92, exception 2, consol
 | `app:clear-data` | app | no (needs `embeddedBrowser`) | `webapp.embedded` | una pagina web non può contenerne un'altra che lo vieta (X-Frame-Options, frame-ancestors) e il browser non ha una vista nativa da mettere nella tab; nel workbench l'applicazione si apre in una scheda del browser e WebViewAPI rifiuta ogni chiamata (webview-unavailable) |
 | `bases:new` | file | yes | `bases` | non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
 | `bases:new-kanban` | file | yes | `bases.kanban` |  |
+| `bases:new-task` | file | yes | `bases.kanban` |  |
+| `bases:focus-search` | file | yes | `bases.kanban` |  |
+| `bases:add-view` | file | yes | `bases.kanban` |  |
 | `drawing:insert` | editor | yes | `drawing.edit` |  |
 | `note:rename` | file | yes | `note.rename` |  |
 | `note:delete` | file | yes | `note.delete` |  |
@@ -459,9 +462,9 @@ I pulsanti dei pannelli che non sono comandi ma realizzano una funzione (`define
 | `account:sign-in` | yes | no (needs `ownsSession`) | `account.session` |
 | `account:sign-out` | yes | no (needs `ownsSession`) | `account.session` |
 
-### Binding Go (176 metodi, 24 servizi)
+### Binding Go (180 metodi, 24 servizi)
 
-Il dispatcher del core espone tutti i 176 metodi (verificato da `TestDispatcherMatchesTheGeneratedBindings`). **20 su 176** sono chiamati da un test del workbench web contro il core vero (`web/e2e`, `web/e2e-cloud`); gli altri girano nello stesso codice Go, provato sotto WASM dai test del core (`task test-wasm`), ma non hanno ancora un test nel browser.
+Il dispatcher del core espone tutti i 180 metodi (verificato da `TestDispatcherMatchesTheGeneratedBindings`). **20 su 180** sono chiamati da un test del workbench web contro il core vero (`web/e2e`, `web/e2e-cloud`); gli altri girano nello stesso codice Go, provato sotto WASM dai test del core (`task test-wasm`), ma non hanno ancora un test nel browser.
 
 | Binding | Funzione | Chiamato in un test web | Nota |
 | --- | --- | --- | --- |
@@ -476,10 +479,14 @@ Il dispatcher del core espone tutti i 176 metodi (verificato da `TestDispatcherM
 | `BasesAPI.Load` | `bases` | — | non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
 | `BasesAPI.NewBaseContent` | `bases` | — | non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
 | `BasesAPI.NewKanbanContent` | `bases.kanban` | — |  |
+| `BasesAPI.NewTaskContent` | `bases.kanban` | — |  |
 | `BasesAPI.Run` | `bases` | — | non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
+| `BasesAPI.RunWithOptions` | `bases.kanban` | — |  |
+| `BasesAPI.UpdateBase` | `bases.kanban` | — |  |
 | `BasesAPI.UpdateProperties` | `bases.kanban` | — |  |
 | `BasesAPI.UpdateProperty` | `bases` | — | non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
 | `BasesAPI.UpdateView` | `bases` | — | non verificata sul web: nessun test apre una base sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
+| `BasesAPI.WriteSource` | `bases.kanban` | — |  |
 | `ComposerAPI.ApplyMerge` | `composer` | — | non verificata sul web: nessun test unisce o estrae note sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
 | `ComposerAPI.Extract` | `composer` | — | non verificata sul web: nessun test unisce o estrae note sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
 | `ComposerAPI.PlanMerge` | `composer` | — | non verificata sul web: nessun test unisce o estrae note sul core WebAssembly; la UI e il codice Go sono quelli del desktop |
@@ -732,9 +739,9 @@ Da `api/openapi.yaml`. **68 su 83** sono chiamate dalla console (`web/src`); le 
 | `getExport` | GET `/vaults/{vaultId}/exports/{exportId}` | `export.zip` | yes |
 | `downloadExport` | GET `/vaults/{vaultId}/exports/{exportId}/download` | `export.zip` | — |
 
-### Spec e2e per target (49)
+### Spec e2e per target (51)
 
-Gli spec di `apps/desktop/frontend/e2e` girano su entrambi i target della matrice (`web/playwright.workbench-ui.config.ts`: `desktop-mock` = UI sul mock Wails, `web-core` = workbench sul core WebAssembly). Sul web: **39** interi, **7** in parte, **3** esclusi; `opt-in` = benchmark che girano solo con la loro variabile d'ambiente. Un'esclusione si dichiara con `skipOnWeb(<funzione>, <motivo>)`; i test sono contati nel sorgente (un ciclo conta una volta).
+Gli spec di `apps/desktop/frontend/e2e` girano su entrambi i target della matrice (`web/playwright.workbench-ui.config.ts`: `desktop-mock` = UI sul mock Wails, `web-core` = workbench sul core WebAssembly). Sul web: **40** interi, **8** in parte, **3** esclusi; `opt-in` = benchmark che girano solo con la loro variabile d'ambiente. Un'esclusione si dichiara con `skipOnWeb(<funzione>, <motivo>)`; i test sono contati nel sorgente (un ciclo conta una volta).
 
 | Spec | Test | Desktop (mock) | Web (core) | Esclusioni sul web |
 | --- | --- | --- | --- | --- |
@@ -765,7 +772,8 @@ Gli spec di `apps/desktop/frontend/e2e` girano su entrambi i target della matric
 | `apps/desktop/frontend/e2e/graph-3d.spec.ts` | 11 | yes | partial (2 of 11 skipped) | `graph.3d` (un test): the synthetic graph comes from the Wails mock (window.__CLARAE_GRAPH_FIXTURE__) · `graph.3d` (un test): the synthetic graph comes from the Wails mock (window.__CLARAE_GRAPH_FIXTURE__) |
 | `apps/desktop/frontend/e2e/graph-bench.spec.ts` | 1 | opt-in | no | `graph`: the synthetic graph comes from the Wails mock (window.__CLARAE_GRAPH_FIXTURE__) |
 | `apps/desktop/frontend/e2e/graph.spec.ts` | 1 | yes | yes | — |
-| `apps/desktop/frontend/e2e/kanban.spec.ts` | 1 | yes | yes | — |
+| `apps/desktop/frontend/e2e/kanban-toolbar.spec.ts` | 7 | yes | yes | — |
+| `apps/desktop/frontend/e2e/kanban.spec.ts` | 3 | yes | yes | — |
 | `apps/desktop/frontend/e2e/keyboard.spec.ts` | 7 | yes | yes | — |
 | `apps/desktop/frontend/e2e/live-ai.spec.ts` | 1 | yes | yes | — |
 | `apps/desktop/frontend/e2e/live-chrome.spec.ts` | 9 | yes | yes | — |
@@ -786,6 +794,7 @@ Gli spec di `apps/desktop/frontend/e2e` girano su entrambi i target della matric
 | `apps/desktop/frontend/e2e/terminal.spec.ts` | 12 | yes | partial (1 of 12 skipped) | `terminal` (un test): the browser cannot start processes: the workbench has no terminal |
 | `apps/desktop/frontend/e2e/ui-perf.spec.ts` | 2 | opt-in | no | `files.explorer`: the harness seeds 10 000 notes into the Wails mock and its budgets are calibrated on it (docs/qa) |
 | `apps/desktop/frontend/e2e/webapp.spec.ts` | 22 | yes | partial (16 of 22 skipped) | `webapp.embedded` (un test): the card for a profile that turns the browser off needs a desktop that has one; the web has the other card · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the web never has an embedded browser: its card is covered by the first specs · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in · `webapp.embedded` (un test): the browser has no native view to put a page in |
+| `apps/desktop/frontend/e2e/welcome.spec.ts` | 1 | yes | partial (1 of 1 skipped) | `vault.local-folder` (un test): the web has no welcome screen: the console opens the vault |
 | `apps/desktop/frontend/e2e/workflows.spec.ts` | 5 | yes | yes | — |
 
 <!-- parity:end -->

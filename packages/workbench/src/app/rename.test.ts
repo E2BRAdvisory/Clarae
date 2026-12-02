@@ -4,7 +4,7 @@ import { useAppStore } from '../state/store';
 import { installWailsMock, type WailsMock } from '../test/wails-mock';
 import { dialog } from '../ui/dialogs';
 import { api } from './api';
-import { promptRename, renameTarget } from './actions';
+import { promptRename, renameEntry, renameTarget } from './actions';
 
 describe('renameTarget', () => {
   it('puts the extension of a file the application opens back after the typed name', () => {
@@ -88,6 +88,23 @@ describe('promptRename', () => {
     await promptRename({ path: 'Maps', isDir: true });
     await promptRename({ path: 'Docs/Report.docx', isDir: false });
     expect(prompt.mock.calls.map((c) => c[1])).toEqual(['Maps', 'Report.docx']);
+  });
+
+  it('asks only for link edits: the filter of a managed kanban that moves is not one', async () => {
+    const files = mock.vaults.get(vaultId)!.files;
+    files.set('Work/Board.base', await api.bases.newKanbanContent('Work'));
+    files.set('Archive/Keep.md', 'x');
+    const confirm = vi.fn(() => true);
+    await renameEntry('Work/Board.base', 'Archive/Board.base', confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await paths()).toContain('Archive/Board.base');
+    expect(files.get('Archive/Board.base')).toContain('file.path.contains("Archive")');
+
+    // A note that links to the moved file is still confirmed, with its own count only.
+    files.set('Links.md', 'see [[Plan]]');
+    const ask = vi.fn(() => true);
+    await renameEntry('Plan.md', 'Archive/Plan2.md', ask);
+    expect(ask).toHaveBeenCalledWith({ notes: 1, links: 1 });
   });
 
   it('does nothing when cancelled, empty or unchanged', async () => {

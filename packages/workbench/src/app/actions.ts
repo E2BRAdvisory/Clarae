@@ -171,8 +171,11 @@ export async function renameEntry(
     );
     return null;
   }
-  const notes = plan.files.length;
-  const links = plan.files.reduce((n, f) => n + f.edits.length, 0);
+  // The filter of a managed kanban that moves is the core's own business: it is not a link edit and
+  // asks for no confirmation.
+  const linkFiles = plan.files.filter((f) => f.kind !== 'kanban-system');
+  const notes = linkFiles.length;
+  const links = linkFiles.reduce((n, f) => n + f.edits.length, 0);
   if (notes > 0 && confirm && !(await confirm({ notes, links }))) return null;
   await api.links.applyRename(id, from, to);
   useAppStore.getState().pathRenamed(from, to);
