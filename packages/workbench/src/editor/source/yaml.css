@@ -1,0 +1,34 @@
+/* The YAML editor of a base (editor/source/YamlEditor.tsx). Colours only from tokens. */
+.yaml-editor {
+  min-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+}
+.yaml-editor .cm-editor {
+  max-height: 60vh;
+  background: transparent;
+  color: inherit;
+}
+.yaml-editor .cm-scroller {
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+}
+.yaml-editor .cm-gutters {
+  background: var(--bg-hover);
+  border-right: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.yaml-editor .cm-cursor {
+  border-left-color: var(--text);
+}
+.yaml-editor .cm-locked-line {
+  background: var(--bg-hover);
+  box-shadow: inset 3px 0 0 var(--border-strong, var(--border));
+  cursor: not-allowed;
+}
+.yaml-editor .cm-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
