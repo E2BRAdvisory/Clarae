@@ -99,6 +99,38 @@ func (e *Engine) Query(ctx context.Context, q string, opts Options) (Results, er
 	return e.finish(ctx, node, hits, opts, res)
 }
 
+// MatchPaths returns the paths of every file matching q, with no limit, ranking or snippets: what
+// a caller needs to restrict its own list of files (the search box of a base). The query has the
+// syntax of Query and is evaluated the same way; an empty query yields a nil set, meaning "no
+// restriction".
+func (e *Engine) MatchPaths(ctx context.Context, q string) (map[string]struct{}, error) {
+	node, err := Parse(q)
+	if err != nil {
+		return nil, err
+	}
+	if and, ok := node.(And); ok && len(and.Items) == 0 {
+		return nil, nil
+	}
+	var hits []found
+	snap, err := e.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if snap != nil {
+		hits, err = evalSnapshot(ctx, snap, node)
+	} else {
+		hits, err = e.queryStreaming(ctx, node)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]struct{}, len(hits))
+	for _, h := range hits {
+		out[h.hit.Path] = struct{}{}
+	}
+	return out, nil
+}
+
 // finish ranks, sorts and limits the matching files and marks the snippets.
 // Both evaluation strategies end here, so they rank alike.
 func (e *Engine) finish(ctx context.Context, node Node, hits []found, opts Options, res Results) (Results, error) {

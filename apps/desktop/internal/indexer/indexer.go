@@ -442,7 +442,7 @@ func (ix *Indexer) Update(ctx context.Context, paths []string) (err error) {
 			}
 			continue
 		}
-		entries = append(entries, vault.Entry{Path: normalized, Name: filepath.Base(abs), Kind: syncproto.KindOf(normalized), Size: st.Size(), Mtime: st.ModTime()})
+		entries = append(entries, vault.Entry{Path: normalized, Name: filepath.Base(abs), Kind: syncproto.KindOf(normalized), Size: st.Size(), Mtime: st.ModTime(), Btime: vault.BirthTime(st)})
 	}
 	for _, e := range entries {
 		ix.markUpdated(e.Path)
@@ -726,6 +726,24 @@ func (ix *Indexer) applyTx(ctx context.Context, jobs []job) (delta, error) {
 	return structural, nil
 }
 
+// ctimeKeep is the SQL expression that stores the creation time of a touched row: the smallest
+// value seen, since an atomic save replaces the file and with it its birth time. It takes the
+// new value twice.
+const ctimeKeep = `CASE WHEN ctime_ns IS NULL OR ctime_ns <= 0 THEN ? ELSE MIN(ctime_ns, ?) END`
+
+// ctimeNs is the creation time of an entry in nanoseconds: its birth time when known (and not
+// after the modification time), else the modification time.
+func ctimeNs(e vault.Entry) int64 {
+	m := e.Mtime.UnixNano()
+	if e.Btime.IsZero() {
+		return m
+	}
+	if b := e.Btime.UnixNano(); b > 0 && b < m {
+		return b
+	}
+	return m
+}
+
 // txWriter caches prepared statements for the lifetime of one transaction.
 type txWriter struct {
 	tx    *sql.Tx
@@ -772,7 +790,8 @@ func (w *txWriter) apply(ctx context.Context, j job, outID *int64, outExists *bo
 	e := j.e
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if j.touch {
-		return delta{}, w.exec(ctx, `UPDATE files SET mtime_ns=?, size=?, indexed_at=? WHERE path=?`, e.Mtime.UnixNano(), e.Size, now, e.Path)
+		ct := ctimeNs(e)
+		return delta{}, w.exec(ctx, `UPDATE files SET mtime_ns=?, size=?, indexed_at=?, ctime_ns=`+ctimeKeep+` WHERE path=?`, e.Mtime.UnixNano(), e.Size, now, ct, ct, e.Path)
 	}
 	var id int64
 	exists := true
@@ -815,16 +834,17 @@ func (w *txWriter) apply(ctx context.Context, j job, outID *int64, outExists *bo
 		newAliases = j.doc.Aliases
 	}
 	up, err := w.stmt(ctx, `
-		INSERT INTO files (path, kind, mtime_ns, size, hash, title, word_count, indexed_at, body_bytes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO files (path, kind, mtime_ns, size, hash, title, word_count, indexed_at, body_bytes, ctime_ns)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, mtime_ns=excluded.mtime_ns, size=excluded.size,
 		  hash=excluded.hash, title=excluded.title, word_count=excluded.word_count, indexed_at=excluded.indexed_at,
-		  body_bytes=excluded.body_bytes
+		  body_bytes=excluded.body_bytes,
+		  ctime_ns=CASE WHEN files.ctime_ns IS NULL OR files.ctime_ns <= 0 THEN excluded.ctime_ns ELSE MIN(files.ctime_ns, excluded.ctime_ns) END
 		RETURNING id`)
 	if err != nil {
 		return delta{}, err
 	}
-	if err := up.QueryRowContext(ctx, e.Path, string(e.Kind), e.Mtime.UnixNano(), e.Size, j.hash, j.title, wordCount, now, len(j.body)).Scan(&id); err != nil {
+	if err := up.QueryRowContext(ctx, e.Path, string(e.Kind), e.Mtime.UnixNano(), e.Size, j.hash, j.title, wordCount, now, len(j.body), ctimeNs(e)).Scan(&id); err != nil {
 		return delta{}, err
 	}
 	if doc := j.doc; doc != nil {

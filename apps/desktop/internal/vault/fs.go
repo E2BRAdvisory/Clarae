@@ -672,6 +672,9 @@ type Entry struct {
 	Kind  syncproto.FileKind `json:"kind"`
 	Size  int64              `json:"size"`
 	Mtime time.Time          `json:"mtime"`
+	// Btime is the creation time where the platform reports it (zero otherwise); the indexer keeps it
+	// for file.ctime. Not part of the JSON the UI receives.
+	Btime time.Time `json:"-"`
 }
 
 // Walk visits every file and folder of the vault (depth first, sorted),
@@ -771,7 +774,7 @@ func (f *FS) walk(absDir, relDir string, fn func(e Entry) error, skipped func(s 
 		if err != nil {
 			continue
 		}
-		e := Entry{Path: normalized, Name: name, IsDir: de.IsDir(), Mtime: info.ModTime()}
+		e := Entry{Path: normalized, Name: name, IsDir: de.IsDir(), Mtime: info.ModTime(), Btime: BirthTime(info)}
 		if !e.IsDir {
 			e.Kind = syncproto.KindOf(normalized)
 			e.Size = info.Size()

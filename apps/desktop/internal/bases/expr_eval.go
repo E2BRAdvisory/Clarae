@@ -20,17 +20,22 @@ type PropEntry struct {
 
 // Note is a file with its indexed metadata: what the query engine sees.
 type Note struct {
-	Path   string
-	Hash   string
-	Size   int64
-	MTime  time.Time
-	CTime  time.Time
-	Tags   []string // with the leading '#'
-	Links  []string // targets (resolved path when known)
-	Props  []PropEntry
-	folder string
-	name   string
-	ext    string
+	Path  string
+	Hash  string
+	Size  int64
+	MTime time.Time
+	CTime time.Time
+	// Heading is the first level-1 heading of the note ("" when it has none: file.heading then
+	// falls back to the basename).
+	Heading   string
+	Tags      []string // with the leading '#'
+	Links     []string // targets (resolved path when known), embeds included
+	Backlinks []string // paths of the notes that link to this one
+	Embeds    []string // targets of the embeds (![[...]]) of this note
+	Props     []PropEntry
+	folder    string
+	name      string
+	ext       string
 }
 
 // Prepare derives name, folder and extension from the path.
@@ -230,6 +235,13 @@ func fileField(n *Note, name string) any {
 		return n.name
 	case "basename":
 		return n.basename()
+	case "fullname":
+		return n.name
+	case "heading":
+		if n.Heading != "" {
+			return n.Heading
+		}
+		return n.basename()
 	case "path":
 		return n.Path
 	case "folder":
@@ -249,18 +261,26 @@ func fileField(n *Note, name string) any {
 		}
 		return out
 	case "links":
-		out := make([]any, len(n.Links))
-		for i, l := range n.Links {
-			out[i] = Link{Target: l}
-		}
-		return out
+		return linkList(n.Links)
+	case "backlinks":
+		return linkList(n.Backlinks)
+	case "embeds":
+		return linkList(n.Embeds)
 	}
 	fail("unknown file property %q", name)
 	return nil
 }
 
 // FileProps lists the supported file.* properties.
-var FileProps = []string{"name", "basename", "path", "folder", "ext", "size", "ctime", "mtime", "tags", "links"}
+var FileProps = []string{"name", "basename", "fullname", "heading", "path", "folder", "ext", "size", "ctime", "mtime", "tags", "links", "backlinks", "embeds"}
+
+func linkList(targets []string) []any {
+	out := make([]any, len(targets))
+	for i, l := range targets {
+		out[i] = Link{Target: l}
+	}
+	return out
+}
 
 func (env *Env) member(obj any, name string) any {
 	switch t := obj.(type) {
@@ -270,6 +290,10 @@ func (env *Env) member(obj any, name string) any {
 			env.chargeList(len(t.n.Tags))
 		case "links":
 			env.chargeList(len(t.n.Links))
+		case "backlinks":
+			env.chargeList(len(t.n.Backlinks))
+		case "embeds":
+			env.chargeList(len(t.n.Embeds))
 		}
 		return fileField(t.n, name)
 	case noteObj:
