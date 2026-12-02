@@ -4,6 +4,8 @@ import {
   aging,
   ageOf,
   buildBoard,
+  groupsByStatus,
+  writableGroup,
   clampProgress,
   dueInfo,
   estimateOf,
@@ -104,6 +106,27 @@ describe('buildBoard', () => {
       order: 2,
       meta: [{ key: 'effort', label: 'Effort', value: '3' }],
     });
+  });
+
+  it('grouped by another property, shows only the values of the notes, not the status columns', () => {
+    const res = {
+      ...result([
+        { path: 'a.md', status: 'Done', priority: 'high', status_changed: '2026-01-01' },
+        { path: 'b.md', status: 'Todo', priority: 'low' },
+        { path: 'c.md', status: 'Todo' },
+      ]),
+      groupBy: 'priority',
+    };
+    const lanes = buildBoard(res, now);
+    expect(lanes.map((l) => l.key)).toEqual(['high', 'low', null]);
+    // the done columns are statuses: nothing is hidden or marked done
+    expect(lanes.every((l) => !l.done && l.hidden === 0)).toBe(true);
+    expect(groupsByStatus('note.status')).toBe(true);
+    expect(groupsByStatus(null)).toBe(true);
+    expect(groupsByStatus('priority')).toBe(false);
+    expect(writableGroup('priority')).toBe(true);
+    expect(writableGroup('file.folder')).toBe(false);
+    expect(writableGroup('formula.x')).toBe(false);
   });
 
   it('hides the cards of a done column finished more than doneCutoffDays ago', () => {

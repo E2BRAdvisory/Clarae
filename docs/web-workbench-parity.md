@@ -772,7 +772,7 @@ Gli spec di `apps/desktop/frontend/e2e` girano su entrambi i target della matric
 | `apps/desktop/frontend/e2e/graph-3d.spec.ts` | 11 | yes | partial (2 of 11 skipped) | `graph.3d` (un test): the synthetic graph comes from the Wails mock (window.__CLARAE_GRAPH_FIXTURE__) · `graph.3d` (un test): the synthetic graph comes from the Wails mock (window.__CLARAE_GRAPH_FIXTURE__) |
 | `apps/desktop/frontend/e2e/graph-bench.spec.ts` | 1 | opt-in | no | `graph`: the synthetic graph comes from the Wails mock (window.__CLARAE_GRAPH_FIXTURE__) |
 | `apps/desktop/frontend/e2e/graph.spec.ts` | 1 | yes | yes | — |
-| `apps/desktop/frontend/e2e/kanban-toolbar.spec.ts` | 7 | yes | yes | — |
+| `apps/desktop/frontend/e2e/kanban-toolbar.spec.ts` | 9 | yes | yes | — |
 | `apps/desktop/frontend/e2e/kanban.spec.ts` | 3 | yes | yes | — |
 | `apps/desktop/frontend/e2e/keyboard.spec.ts` | 7 | yes | yes | — |
 | `apps/desktop/frontend/e2e/live-ai.spec.ts` | 1 | yes | yes | — |

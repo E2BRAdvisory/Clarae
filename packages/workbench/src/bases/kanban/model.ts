@@ -151,10 +151,30 @@ const text = (c: BaseCell | undefined): string | null => {
   return s === '' ? null : s;
 };
 
-/** The board of a kanban run: the lanes in their order, the cards in theirs. */
+/** The property a kanban groups by when it does not say, and the one its columns are statuses of. */
+export const STATUS_PROPERTY = 'status';
+
+/** True when the board groups by the status property: only then its configured columns apply. */
+export function groupsByStatus(groupBy: string | null | undefined): boolean {
+  return (groupBy ?? STATUS_PROPERTY).replace(/^note\./, '') === STATUS_PROPERTY;
+}
+
+/** True when moving a card to another lane can write the group property (a note property). */
+export function writableGroup(groupBy: string | null | undefined): boolean {
+  return !/^(file|formula|this)\./.test(groupBy ?? STATUS_PROPERTY);
+}
+
+/**
+ * The board of a kanban run: the lanes in their order, the cards in theirs. The configured columns
+ * (and the done columns) are values of the status: grouped by another property, the lanes are only
+ * the values the notes have.
+ */
 export function buildBoard(res: BaseResult, now: Date, sorted = false): Lane[] {
   const opts = res.kanban;
   if (!opts) return [];
+  const byStatus = groupsByStatus(res.groupBy);
+  const columns = byStatus ? opts.columns : [];
+  const doneColumns = byStatus ? opts.doneColumns : [];
   const col = new Map(res.columns.map((c, i) => [c.id, i]));
   const at = (cells: BaseCell[], id: string): BaseCell | undefined => {
     const i = col.get(id);
@@ -164,12 +184,12 @@ export function buildBoard(res: BaseResult, now: Date, sorted = false): Lane[] {
   const lane = (key: string | null): Lane => {
     let l = lanes.get(key);
     if (!l) {
-      l = { key, cards: [], done: key !== null && opts.doneColumns.includes(key), hidden: 0 };
+      l = { key, cards: [], done: key !== null && doneColumns.includes(key), hidden: 0 };
       lanes.set(key, l);
     }
     return l;
   };
-  for (const key of opts.columns) lane(key);
+  for (const key of columns) lane(key);
   for (const row of res.rows) {
     const status = res.groupBy ? text(at(row.cells, res.groupBy)) : null;
     const name = at(row.cells, 'file.name');
@@ -204,8 +224,8 @@ export function buildBoard(res: BaseResult, now: Date, sorted = false): Lane[] {
   // With sort rules the engine's order stands; otherwise the positions of the cards rule.
   if (!sorted) for (const l of lanes.values()) l.cards.sort(byPosition);
   // The listed columns first, then the other values as the engine grouped them, "no value" last.
-  const listed = opts.columns.map((k) => lanes.get(k)!);
-  const others = [...lanes.values()].filter((l) => l.key !== null && !opts.columns.includes(l.key));
+  const listed = columns.map((k) => lanes.get(k)!);
+  const others = [...lanes.values()].filter((l) => l.key !== null && !columns.includes(l.key));
   const none = lanes.get(null);
   return [...listed, ...others, ...(none ? [none] : [])];
 }

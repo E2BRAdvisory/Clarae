@@ -285,3 +285,69 @@ test('the layout of the view changes from View to list and back to kanban', asyn
   await page.keyboard.press('Escape');
   await expect(page.getByRole('listitem', { name: 'Ship', exact: true })).toBeVisible();
 });
+
+async function kanbanOf(
+  page: Page,
+  notes: Record<string, string>,
+  results: string,
+): Promise<Locator> {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await openVault(page, notes);
+  const tree = page.getByRole('tree');
+  await tree.getByRole('treeitem', { name: /Work/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add kanban' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Base options' });
+  await expect(bar.getByRole('status')).toHaveText(results, { timeout: 20_000 });
+  return page.locator('.base-view.kanban-mode');
+}
+
+const sizeOf = (l: Locator) =>
+  l.evaluate((el) => ({
+    sw: el.scrollWidth,
+    cw: el.clientWidth,
+    sh: el.scrollHeight,
+    ch: el.clientHeight,
+  }));
+
+test('the board fills its tab and a long lane scrolls inside, with no scrollbar around', async ({
+  page,
+}) => {
+  const notes: Record<string, string> = {};
+  for (let i = 1; i <= 25; i++) notes[`Work/Task ${i}.md`] = note('status: Todo');
+  const view = await kanbanOf(page, notes, '25 results');
+  const board = view.locator('.kanban-board');
+  const v = await sizeOf(view);
+  expect(v.sh).toBeLessThanOrEqual(v.ch);
+  const todo = view.locator('.kanban-lane').first();
+  const cards = await sizeOf(todo.locator('.kanban-lane__cards'));
+  expect(cards.sh).toBeGreaterThan(cards.ch);
+  // Three lanes share the whole width and height of the board: no sideways scroll.
+  const b = await sizeOf(board);
+  expect(b.sw).toBeLessThanOrEqual(b.cw);
+  const boardBox = (await board.boundingBox())!;
+  const last = (await view.locator('.kanban-lane').last().boundingBox())!;
+  expect(Math.abs(last.x + last.width - (boardBox.x + boardBox.width))).toBeLessThanOrEqual(2);
+  expect(Math.abs(last.y + last.height - (boardBox.y + boardBox.height))).toBeLessThanOrEqual(2);
+  // The view ends at the bottom of the tab.
+  const viewBox = (await view.boundingBox())!;
+  expect(viewBox.y + viewBox.height).toBeGreaterThan(780);
+});
+
+test('more lanes than fit at a fifth of the board each scroll it sideways', async ({ page }) => {
+  const view = await kanbanOf(
+    page,
+    {
+      'Work/A.md': note('status: Todo'),
+      'Work/B.md': note('status: Review'),
+      'Work/C.md': note('status: Test'),
+      'Work/D.md': note('status: Blocked'),
+    },
+    '4 results',
+  );
+  const board = view.locator('.kanban-board');
+  await expect(view.locator('.kanban-lane')).toHaveCount(6);
+  const b = await sizeOf(board);
+  expect(b.sw).toBeGreaterThan(b.cw);
+  const lane = (await view.locator('.kanban-lane').first().boundingBox())!;
+  expect(lane.width).toBeGreaterThanOrEqual(b.cw * 0.2 - 10);
+});

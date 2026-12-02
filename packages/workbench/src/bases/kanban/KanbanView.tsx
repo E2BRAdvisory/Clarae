@@ -8,7 +8,15 @@ import { DRAG_CARD } from '../../util/dragTypes';
 import type { BaseState } from '../useBase';
 import type { BaseResult } from '../types';
 import { KanbanCard } from './KanbanCard';
-import { buildBoard, moveProps, positionAt, type Card, type Lane, type Priority } from './model';
+import {
+  buildBoard,
+  moveProps,
+  positionAt,
+  writableGroup,
+  type Card,
+  type Lane,
+  type Priority,
+} from './model';
 import './kanban.css';
 
 const PRIORITY_FILTERS: readonly Priority[] = ['high', 'medium', 'low'];
@@ -45,6 +53,8 @@ export function KanbanView({ state, readOnly }: { state: BaseState; readOnly: bo
   const move = (card: Card, from: string | null, to: Lane, index: number): void => {
     const others = to.cards.filter((c) => c.path !== card.path);
     const changedLane = from !== to.key;
+    // A lane of a file property (folder, extension…) or of a formula cannot be written to a note.
+    if (changedLane && !writableGroup(res.groupBy)) return;
     // Dropped where it already was: nothing to write.
     const oldIndex = to.cards.findIndex((c) => c.path === card.path);
     if (!changedLane && (sorted || oldIndex === index || oldIndex + 1 === index)) return;

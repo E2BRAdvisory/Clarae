@@ -51,6 +51,8 @@ _Nuovo Kanban_ (pulsante della barra laterale sinistra, prima di _Nuova base_, o
 
 La barra sopra la board ha **Vista**, **Ordina**, **Gruppo**, **Filtro**, **Proprietà**, **Cerca** (testo e proprietà delle note) e **+ Nuovo**, che crea «Nuovo task.md» nella cartella del Kanban.
 
+La board occupa tutto il tab: una colonna con molte card scorre al suo interno, e la board scorre di lato solo quando le colonne, larghe almeno un quinto, non ci stanno tutte. Con il **Gruppo** su un'altra proprietà (per esempio la priorità) le colonne sono i valori di quella proprietà, senza le colonne degli status; raggruppando per cartella, estensione o un'altra proprietà dei file le card non si spostano fra le colonne.
+
 I due filtri di sistema (solo note `.md`, solo la cartella del Kanban) non si possono togliere: nel Filtro e nell'editor YAML sono righe bloccate e, se un altro editor li cambia, Clarae notanda li ripristina. Se spostate il Kanban, il filtro segue la nuova cartella. Attenzione: «nella cartella» include i percorsi con lo stesso prefisso (`Progetti/Task` include anche `Progetti/Task2`); aggiungete un filtro per escluderli.
 
 ## Vista grafo

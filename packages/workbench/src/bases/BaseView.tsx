@@ -484,7 +484,7 @@ export function BaseView({ vaultId, path }: { vaultId: string; path: string }) {
     state.reload();
   }, [state]);
   return (
-    <div className="base-view">
+    <div className={`base-view${view?.type === 'kanban' && !yaml ? ' kanban-mode' : ''}`}>
       {info?.managed ? (
         <KanbanToolbar
           vaultId={vaultId}
