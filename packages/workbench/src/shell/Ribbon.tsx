@@ -26,6 +26,7 @@ const ITEMS: Item[] = [
   { command: 'note:new', icon: 'filePlus' },
   { command: 'canvas:new', icon: 'canvas' },
   { command: 'drawing:new', icon: 'pencil' },
+  { command: 'bases:new-kanban', icon: 'kanban' },
   { command: 'bases:new', icon: 'table' },
   { command: 'marp:new', icon: 'slides' },
   // on by default; a profile can turn applications off (features.web_viewer)

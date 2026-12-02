@@ -36,6 +36,7 @@ const ICONS = {
   canvas: 'Dashboard',
   pencil: 'Draw',
   table: 'TableChart',
+  kanban: 'ViewKanban',
   separator: 'HorizontalRule',
   pdf: 'PictureAsPdf',
   image: 'Image',
@@ -129,6 +130,7 @@ const ICONS = {
   // callout types
   edit: 'Edit',
   list: 'Subject',
+  filter: 'FilterList',
   lightbulb: 'Lightbulb',
   fire: 'LocalFireDepartment',
   success: 'CheckCircle',

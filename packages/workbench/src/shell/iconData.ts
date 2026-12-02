@@ -110,6 +110,11 @@ export const ICON_DATA = {
       'M20 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2M8 19H5v-9h3zm7 0h-5v-9h5zm5 0h-3v-9h3zm0-11H5V5h15z',
     ],
   ],
+  kanban: [
+    ['M5 19h14V5H5zM15 7h2v8h-2zm-4 0h2v5h-2zM7 7h2v10H7z', 0.3],
+    ['M7 7h2v10H7zm4 0h2v5h-2zm4 0h2v8h-2z'],
+    ['M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m0 16H5V5h14z'],
+  ],
   separator: [['M4 11h16v2H4z']],
   pdf: [
     ['M4 6H2v14c0 1.1.9 2 2 2h14v-2H4z'],
@@ -533,6 +538,11 @@ export const ICON_DATA = {
     ],
   ],
   list: [['M14 17H4v2h10zm6-8H4v2h16zM4 15h16v-2H4zM4 5v2h16V5z']],
+  filter: [['M10 18h4v-2h-4zM3 6v2h18V6zm3 7h12v-2H6z']],
+  delete: [
+    ['M8 9h8v10H8z', 0.3],
+    ['M15.5 4l-1-1h-5l-1 1H5v2h14V4zM6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zM8 9h8v10H8z'],
+  ],
   lightbulb: [
     [
       'M12 4C8.97 4 6.5 6.47 6.5 9.5c0 2.47 1.49 3.89 2.35 4.5h6.3c.86-.61 2.35-2.03 2.35-4.5C17.5 6.47 15.03 4 12 4',

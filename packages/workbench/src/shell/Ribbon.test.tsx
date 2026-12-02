@@ -68,6 +68,16 @@ describe('ribbon exports by kind of file', () => {
   });
 });
 
+describe('ribbon new kanban', () => {
+  it('sits right before "New base"', () => {
+    render(<Ribbon />);
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    const kanban = names.indexOf('New kanban');
+    expect(kanban).toBeGreaterThan(-1);
+    expect(names[kanban + 1]).toBe('New base');
+  });
+});
+
 describe('ribbon applications', () => {
   it('has "New application" unless the profile turns applications off', () => {
     // on by default (ADR-0060)

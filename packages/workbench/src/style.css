@@ -221,6 +221,7 @@ button.icon[aria-pressed='true'] {
 .tree .node:hover {
   background: var(--bg-hover);
 }
+.tree .node.selected,
 .tree .node.active {
   background: var(--bg-active);
 }
@@ -359,6 +360,12 @@ button.icon[aria-pressed='true'] {
 /* ---- welcome ---- */
 .welcome {
   grid-column: 1 / -1;
+  /* inside .terminal-work (desktop) it is a flex item: it must fill the window, not the card */
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
   display: grid;
   place-items: center;
   user-select: none;

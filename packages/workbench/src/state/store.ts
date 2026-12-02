@@ -74,6 +74,13 @@ export interface ExplorerState {
 
 export const defaultExplorer: ExplorerState = { sort: 'name', showHidden: false };
 
+/** A row of the file explorer chosen by a click, and the file active at that moment. */
+export interface ExplorerFocus {
+  path: string;
+  isDir: boolean;
+  activePath: string | null;
+}
+
 export interface SidebarState<T extends string> {
   open: boolean;
   tab: T;
@@ -103,6 +110,11 @@ interface AppState {
   layout: Layout;
   left: SidebarState<LeftTab>;
   explorer: ExplorerState;
+  /**
+   * The row last clicked in the file explorer, with the file that was active then: a folder chosen
+   * there is where "New kanban" creates its file until another file becomes active.
+   */
+  explorerFocus: ExplorerFocus | null;
   right: SidebarState<RightTab>;
   settingsOpen: boolean;
   settingsSection: SettingsSection;
@@ -145,6 +157,7 @@ interface AppState {
 
   setLeft: (patch: Partial<SidebarState<LeftTab>>) => void;
   setExplorer: (patch: Partial<ExplorerState>) => void;
+  setExplorerFocus: (focus: ExplorerFocus | null) => void;
   setRight: (patch: Partial<SidebarState<RightTab>>) => void;
   openSettings: (section?: SettingsSection) => void;
   closeSettings: () => void;
@@ -174,6 +187,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   layout: emptyLayout(),
   left: { open: true, tab: 'files', width: 280 },
   explorer: defaultExplorer,
+  explorerFocus: null,
   right: { open: false, tab: 'properties', width: 280 },
   settingsOpen: false,
   settingsSection: 'general',
@@ -192,6 +206,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       vault,
       layout: emptyLayout(),
+      explorerFocus: null,
       indexProgress: null,
       reveal: null,
       stats: null,
@@ -250,6 +265,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setLeft: (patch) => set({ left: { ...get().left, ...patch } }),
   setExplorer: (patch) => set({ explorer: { ...get().explorer, ...patch } }),
+  setExplorerFocus: (explorerFocus) => set({ explorerFocus }),
   setRight: (patch) => set({ right: { ...get().right, ...patch } }),
   openSettings: (section) =>
     set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) }),

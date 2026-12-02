@@ -149,6 +149,17 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   const openNote = useAppStore((s) => s.openNote);
   const expanded = useExpanded((s) => s.open);
   const toggle = (path: string): void => useExpanded.getState().toggle(path);
+  // The folder chosen by a click is where "New kanban" goes (app/targetFolder.ts), while the
+  // active file is the one of that click; it is shown selected meanwhile.
+  const explorerFocus = useAppStore((s) => s.explorerFocus);
+  const chosenDir =
+    explorerFocus?.isDir && explorerFocus.activePath === activePath ? explorerFocus.path : null;
+  const choose = (entry: Entry): void =>
+    useAppStore.getState().setExplorerFocus({
+      path: entry.path,
+      isDir: entry.isDir,
+      activePath: selectActivePath(useAppStore.getState()),
+    });
   const sort = useAppStore((s) => s.explorer.sort);
   const showHidden = useAppStore((s) => s.explorer.showHidden);
   const setExplorer = useAppStore((s) => s.setExplorer);
@@ -543,6 +554,7 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
         else if (row.parent !== null) focusRow(row.parent);
         break;
       case e.key === 'Enter' || e.key === ' ':
+        choose(entry);
         if (entry.isDir) toggle(entry.path);
         else openNote(entry.path, { newTab: e.metaKey || e.ctrlKey });
         break;
@@ -593,6 +605,7 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
             'node',
             entry.isDir ? 'folder' : 'file',
             activePath === entry.path ? 'active' : '',
+            chosenDir === entry.path ? 'selected' : '',
             dropClass(entry.path),
             ruleHidden.has(entry.path) ? 'rule-hidden' : '',
             pending === entry.path ? 'pending' : '',
@@ -639,11 +652,11 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
             endDrag();
             if (from) void move(from, dirOfRow(entry));
           }}
-          onClick={(e) =>
-            entry.isDir
-              ? toggle(entry.path)
-              : openNote(entry.path, { newTab: e.metaKey || e.ctrlKey })
-          }
+          onClick={(e) => {
+            choose(entry);
+            if (entry.isDir) toggle(entry.path);
+            else openNote(entry.path, { newTab: e.metaKey || e.ctrlKey });
+          }}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
