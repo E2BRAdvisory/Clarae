@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"clarae/apps/desktop/internal/bases"
 	"clarae/apps/desktop/internal/crypto"
 	"clarae/apps/desktop/internal/links"
 	syncpkg "clarae/apps/desktop/internal/sync"
@@ -31,6 +32,8 @@ const (
 	ErrCodeCancelled   = "cancelled"    // the operation was cancelled
 	ErrCodeIO          = "io"           // another file system failure
 	ErrCodeInternal    = "internal"     // a failure of the local index or another internal component
+	// ErrCodeBaseSystemFilter: an edit would change the marker or the system filters of a managed kanban.
+	ErrCodeBaseSystemFilter = "base-system-filter"
 	// A new passphrase the policy refuses (crypto.ValidatePassphrase); the
 	// text starts with the reason, crypto.WeakTooShort or crypto.WeakGuessable:
 	// "weak-passphrase: too-short: the passphrase must have at least 12 characters".
@@ -129,6 +132,8 @@ func bindingError(err error) error {
 		return coded(ErrCodeWrongSecret, crypto.ErrWrongSecret.Error(), err)
 	case errors.Is(err, syncpkg.ErrConflictChanged):
 		return coded(ErrCodeConflict, err.Error(), err)
+	case errors.Is(err, bases.ErrSystemFilter):
+		return coded(ErrCodeBaseSystemFilter, err.Error(), err)
 	case errors.Is(err, vault.ErrHashMismatch):
 		return coded(ErrCodeConflict, "file changed on disk", err)
 	case errors.Is(err, links.ErrStalePlan):

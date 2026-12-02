@@ -63,7 +63,7 @@ func TestRunKanban(t *testing.T) {
 	for _, c := range res.Columns {
 		ids = append(ids, c.ID)
 	}
-	want := []string{"file.name", "status", "priority", "due", "status_changed", "order", "effort", "file.mtime"}
+	want := []string{"file.name", "file.heading", "status", "priority", "due", "status_changed", "order", "progress", "effort", "file.mtime"}
 	if !reflect.DeepEqual(ids, want) {
 		t.Errorf("columns: %v", ids)
 	}
@@ -106,7 +106,19 @@ func TestKanbanPatchAndNew(t *testing.T) {
 		!reflect.DeepEqual(nb.Views[0].Kanban.Columns, []string{"Todo", "Doing", "Done"}) {
 		t.Fatalf("new kanban: %+v %v", nb.Views, nb.Notices)
 	}
-	if !strings.Contains(string(NewKanban("Work/Projects")), `file.inFolder("Work/Projects")`) {
-		t.Error("the new kanban lists the notes of its folder")
+	txt := string(NewKanban("Work/Projects"))
+	for _, want := range []string{"clarae:\n  kind: kanban\n", "- file.ext == 'md'\n", `- file.path.contains("Work/Projects")`} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("the new kanban lacks %q:\n%s", want, txt)
+		}
+	}
+	if !nb.Managed || !Managed([]byte(txt)) {
+		t.Error("the new kanban is managed")
+	}
+	if _, ch := EnforceSystem([]byte(txt), "Work/Projects/Kanban.base"); ch {
+		t.Error("a new kanban is already aligned")
+	}
+	if !strings.Contains(string(NewKanban("")), `file.path.contains("")`) {
+		t.Error("root kanban")
 	}
 }

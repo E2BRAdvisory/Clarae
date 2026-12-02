@@ -2,6 +2,7 @@ package bases
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,18 +14,160 @@ import (
 // matching YAML untouched; everything not mentioned (unknown keys, comments,
 // other views) is preserved.
 type ViewPatch struct {
-	Order         *[]string   `json:"order,omitempty"`
-	Sort          *[]SortSpec `json:"sort,omitempty"` // empty list removes "sort"
-	GroupBy       *SortSpec   `json:"groupBy,omitempty"`
-	ClearGroupBy  bool        `json:"clearGroupBy,omitempty"`
-	Limit         *int        `json:"limit,omitempty"` // 0 removes "limit"
-	AddFilter     string      `json:"addFilter,omitempty"`
-	RemoveFilter  *int        `json:"removeFilter,omitempty"` // index in the top-level "and" list
-	RenameViewTo  string      `json:"renameView,omitempty"`
-	SetDisplayFor string      `json:"setDisplayFor,omitempty"` // property id whose displayName changes
-	DisplayName   string      `json:"displayName,omitempty"`
+	Order        *[]string   `json:"order,omitempty"`
+	Sort         *[]SortSpec `json:"sort,omitempty"` // empty list removes "sort"
+	GroupBy      *SortSpec   `json:"groupBy,omitempty"`
+	ClearGroupBy bool        `json:"clearGroupBy,omitempty"`
+	Limit        *int        `json:"limit,omitempty"` // 0 removes "limit"
+	AddFilter    string      `json:"addFilter,omitempty"`
+	RemoveFilter *int        `json:"removeFilter,omitempty"` // index in the view's own "and" list
+	// RemoveBaseFilter removes a global filter (index in filters.and); the system pair of a managed
+	// kanban (systemPair, usually at 0 and 1) cannot be removed.
+	RemoveBaseFilter *int   `json:"removeBaseFilter,omitempty"`
+	RenameViewTo     string `json:"renameView,omitempty"`
+	SetDisplayFor    string `json:"setDisplayFor,omitempty"` // property id whose displayName changes
+	DisplayName      string `json:"displayName,omitempty"`
 	// Kanban replaces the "kanban" options of a kanban view (ADR-0072).
 	Kanban *KanbanOptions `json:"kanban,omitempty"`
+	// SetType changes the type of the view (one of SupportedViewTypes).
+	SetType string `json:"setType,omitempty"`
+	// SetFilters replaces the filters of the view (not the global ones) with a tree or an expression;
+	// an empty expression or an empty group removes them. AddFilter and RemoveFilter apply after it.
+	SetFilters *FilterSpec `json:"setFilters,omitempty"`
+}
+
+// BasePatch is a set of changes to the base as a whole: its views as a list and its global filters
+// ("All views"). At most one of AddView, RemoveView and DuplicateView per patch, as the indexes of
+// the views of a later change would otherwise be ambiguous.
+type BasePatch struct {
+	// AddView appends a view; its index is the number of views before the patch.
+	AddView *NewView `json:"addView,omitempty"`
+	// RemoveView removes the view at that index; the last view of a base cannot be removed.
+	RemoveView *int `json:"removeView,omitempty"`
+	// DuplicateView inserts a copy of the view at that index right after it (index + 1).
+	DuplicateView *int `json:"duplicateView,omitempty"`
+	// SetBaseFilters replaces the user's global filters. In a managed kanban the two system filters
+	// stay at the head and are neither removed nor changed: a copy of them in the new filters is dropped.
+	SetBaseFilters *FilterSpec `json:"setBaseFilters,omitempty"`
+}
+
+// NewView describes a view to add: its type (one of SupportedViewTypes) and name ("" = the type
+// with a capital).
+type NewView struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
+// Limits of a filter tree written by the UI: a hostile payload must not build a huge YAML document.
+const (
+	maxFilterDepth = 8
+	maxFilterNodes = 200
+	maxFilterLen   = 2000
+)
+
+// FilterSpec is a filter as the UI sends it: a JSON string (one expression) or an object
+// {"op": "and"|"or"|"not", "children": [<string or object>...]}.
+type FilterSpec struct {
+	Op       string
+	Expr     string
+	Children []*FilterSpec
+}
+
+// UnmarshalJSON reads the two shapes of a FilterSpec.
+func (f *FilterSpec) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		*f = FilterSpec{Expr: s}
+		return nil
+	}
+	var o struct {
+		Op       string            `json:"op"`
+		Children []json.RawMessage `json:"children"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return errors.New("a filter is an expression (text) or an object {op, children}")
+	}
+	f.Op, f.Expr, f.Children = o.Op, "", nil
+	for _, raw := range o.Children {
+		c := &FilterSpec{}
+		if err := c.UnmarshalJSON(raw); err != nil {
+			return err
+		}
+		f.Children = append(f.Children, c)
+	}
+	return nil
+}
+
+// MarshalJSON writes the shape UnmarshalJSON reads.
+func (f FilterSpec) MarshalJSON() ([]byte, error) {
+	if f.Op == "" {
+		return json.Marshal(f.Expr)
+	}
+	kids := make([]*FilterSpec, len(f.Children))
+	copy(kids, f.Children)
+	return json.Marshal(struct {
+		Op       string        `json:"op"`
+		Children []*FilterSpec `json:"children"`
+	}{f.Op, kids})
+}
+
+// node validates the spec and builds its YAML: a plain scalar for an expression, {and|or|not: [..]}
+// for a group (the Obsidian form). A nil node with no error means "empty": nothing to write.
+func (f *FilterSpec) node(depth int, count *int) (*yaml.Node, error) {
+	if f == nil {
+		return nil, nil
+	}
+	if depth > maxFilterDepth {
+		return nil, fmt.Errorf("invalid filter: nested more than %d levels", maxFilterDepth)
+	}
+	if *count++; *count > maxFilterNodes {
+		return nil, fmt.Errorf("invalid filter: more than %d conditions", maxFilterNodes)
+	}
+	if f.Op == "" {
+		expr := strings.TrimSpace(f.Expr)
+		if expr == "" {
+			return nil, nil
+		}
+		if len(expr) > maxFilterLen {
+			return nil, fmt.Errorf("invalid filter: an expression is longer than %d bytes", maxFilterLen)
+		}
+		if _, err := ParseExpr(expr); err != nil {
+			return nil, fmt.Errorf("invalid filter %q: %w", expr, err)
+		}
+		return encode(expr), nil
+	}
+	if f.Op != "and" && f.Op != "or" && f.Op != "not" {
+		return nil, fmt.Errorf("invalid filter: operator %q is not and, or or not", f.Op)
+	}
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	for _, c := range f.Children {
+		n, err := c.node(depth+1, count)
+		if err != nil {
+			return nil, err
+		}
+		if n != nil {
+			seq.Content = append(seq.Content, n)
+		}
+	}
+	if len(seq.Content) == 0 {
+		return nil, nil
+	}
+	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{encode(f.Op), seq}}, nil
+}
+
+// setFilters replaces (or removes, when spec is empty) the "filters" of m, a view or the top level.
+func setFilters(m *yaml.Node, spec *FilterSpec) error {
+	var count int
+	n, err := spec.node(0, &count)
+	if err != nil {
+		return err
+	}
+	if n == nil {
+		mapDel(m, "filters")
+		return nil
+	}
+	mapSet(m, "filters", n)
+	return nil
 }
 
 // ApplyViewPatch edits src (a .base document) and returns the new content.
@@ -37,6 +180,15 @@ func ApplyViewPatch(src []byte, viewIndex int, p ViewPatch) ([]byte, error) {
 		return nil, errors.New("the base has no views to edit")
 	}
 	top := root.Content[0]
+	managed := markerOK(top)
+	if managed && p.RemoveBaseFilter != nil && isSystemIndex(top, *p.RemoveBaseFilter) {
+		return nil, ErrSystemFilter
+	}
+	if p.RemoveBaseFilter != nil {
+		if err := removeFilter(top, *p.RemoveBaseFilter); err != nil {
+			return nil, err
+		}
+	}
 	views := mapGet(top, "views")
 	if views == nil || views.Kind != yaml.SequenceNode || viewIndex < 0 || viewIndex >= len(views.Content) {
 		return nil, fmt.Errorf("view %d does not exist", viewIndex)
@@ -73,6 +225,17 @@ func ApplyViewPatch(src []byte, viewIndex int, p ViewPatch) ([]byte, error) {
 	if p.RenameViewTo != "" {
 		mapSet(view, "name", encode(p.RenameViewTo))
 	}
+	if p.SetType != "" {
+		if !SupportedViewTypes[p.SetType] {
+			return nil, fmt.Errorf("invalid: view type %q is not supported", p.SetType)
+		}
+		mapSet(view, "type", encode(p.SetType))
+	}
+	if p.SetFilters != nil {
+		if err := setFilters(view, p.SetFilters); err != nil {
+			return nil, err
+		}
+	}
 	if p.AddFilter != "" {
 		if err := addFilter(view, p.AddFilter); err != nil {
 			return nil, err
@@ -100,7 +263,14 @@ func ApplyViewPatch(src []byte, viewIndex int, p ViewPatch) ([]byte, error) {
 			mapSet(entry, "displayName", encode(p.DisplayName))
 		}
 	}
-	return render(&root)
+	out, err := render(&root)
+	if err != nil {
+		return nil, err
+	}
+	if managed && !systemUnchanged(src, out) {
+		return nil, ErrSystemFilter
+	}
+	return out, nil
 }
 
 func addFilter(view *yaml.Node, expr string) error {

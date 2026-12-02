@@ -46,11 +46,14 @@ type Base struct {
 	FormulaOrder []string
 	DisplayNames map[string]string
 	Views        []View
-	Notices      []string // problems found while parsing (unsupported constructs, bad expressions)
+	// Managed is true for a kanban created by the app: it carries the marker "clarae: {kind: kanban}"
+	// and its system filters follow the path of the file (see system.go).
+	Managed bool
+	Notices []string // problems found while parsing (unsupported constructs, bad expressions)
 }
 
 // SupportedViewTypes are the view types this implementation renders.
-var SupportedViewTypes = map[string]bool{"table": true, "cards": true, "kanban": true}
+var SupportedViewTypes = map[string]bool{"table": true, "cards": true, "list": true, "kanban": true}
 
 // Parse reads a .base document. It never fails on unsupported constructs: they
 // are reported in Base.Notices / View.Notice. An error is returned only when
@@ -67,6 +70,9 @@ func Parse(src []byte) (*Base, error) {
 	m, ok := root.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("a base must be a YAML mapping")
+	}
+	if mk, ok := m[markerKey].(map[string]any); ok {
+		b.Managed = mk["kind"] == markerKind
 	}
 	if f, ok := m["filters"]; ok {
 		b.Filters = b.parseFilter(f, "filters")

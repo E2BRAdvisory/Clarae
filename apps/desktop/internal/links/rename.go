@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"clarae/apps/desktop/internal/bases"
 	"clarae/apps/desktop/internal/parser"
 	"clarae/apps/desktop/internal/vault"
 	"clarae/shared/pathrules"
@@ -32,11 +33,19 @@ type Edit struct {
 
 // FileEdit groups the edits of one note, applied at its path *before* the
 // rename. Hash is the content hash the plan was computed on.
+//
+// Kind is empty for a rewrite of links; KindKanbanSystem marks the rewrite of the system filter of a
+// managed kanban that moves (ADR-0072): not a link, it is not counted in the "update N links?"
+// question and it is always applied with the move.
 type FileEdit struct {
 	Path  string `json:"path"`
 	Hash  string `json:"hash"`
 	Edits []Edit `json:"edits"`
+	Kind  string `json:"kind,omitempty"`
 }
+
+// KindKanbanSystem is the FileEdit.Kind of the system-filter rewrite of a managed kanban.
+const KindKanbanSystem = "kanban-system"
 
 // Plan is the preview of a rename: which files move and which notes get
 // their links rewritten (§2.5 "links": preview of impacted files).
@@ -172,7 +181,47 @@ func planRename(ctx context.Context, db *sql.DB, fsys *vault.FS, from, to string
 			plan.Files = append(plan.Files, FileEdit{Path: f.Path, Hash: content.Hash, Edits: dedupeEdits(edits)})
 		}
 	}
+	plan.Files = append(plan.Files, managedKanbanEdits(fsys, files, moves)...)
 	return plan, nil
+}
+
+// managedKanbanEdits returns, for each managed kanban (.base) that moves (itself or under a moved
+// folder), the edit that rewrites its system filter to the new folder, so that it keeps listing the
+// notes of the folder it lives in. It rides in the same all-or-nothing plan as the link rewrites.
+func managedKanbanEdits(fsys *vault.FS, files []File, moves map[string]string) []FileEdit {
+	var out []FileEdit
+	for _, f := range files {
+		np, moved := moves[f.Path]
+		if !moved || !strings.EqualFold(path.Ext(f.Path), ".base") {
+			continue
+		}
+		content, err := fsys.ReadFile(f.Path)
+		if err != nil || len(content.Data) > maxManagedBaseSize {
+			continue // disappeared since indexing, or too large to be a base
+		}
+		data, changed := bases.RewriteSystemPath(content.Data, np)
+		if !changed {
+			continue
+		}
+		out = append(out, FileEdit{Path: f.Path, Hash: content.Hash, Edits: []Edit{wholeEdit(content.Data, data)}, Kind: KindKanbanSystem})
+	}
+	return out
+}
+
+// maxManagedBaseSize mirrors the size a base may have for the app to read it (1 MiB).
+const maxManagedBaseSize = 1 << 20
+
+// wholeEdit is the smallest single edit turning old into updated (common prefix and suffix kept).
+func wholeEdit(old, updated []byte) Edit {
+	p := 0
+	for p < len(old) && p < len(updated) && old[p] == updated[p] {
+		p++
+	}
+	s := 0
+	for s < len(old)-p && s < len(updated)-p && old[len(old)-1-s] == updated[len(updated)-1-s] {
+		s++
+	}
+	return Edit{Line: 1 + strings.Count(string(old[:p]), "\n"), Start: p, End: len(old) - s, Old: string(old[p : len(old)-s]), New: string(updated[p : len(updated)-s])}
 }
 
 // rewritableKind reports the kinds of files whose links a rename rewrites.

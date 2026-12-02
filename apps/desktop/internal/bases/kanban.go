@@ -2,6 +2,7 @@ package bases
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -23,6 +24,8 @@ type KanbanOptions struct {
 	StatusChanged string `json:"statusChanged" yaml:"statusChanged,omitempty"`
 	// Order is the position of a card in its column (a number); a move inside a column writes it.
 	Order string `json:"order" yaml:"order,omitempty"`
+	// Progress is the completion of a task in percent, 0 to 100 (the slider of a card).
+	Progress string `json:"progress" yaml:"progress,omitempty"`
 	// Meta are extra properties shown as chips.
 	Meta []string `json:"meta" yaml:"meta,omitempty"`
 	// DueWarnDays is how many days before the due date the rail starts to warn.
@@ -36,7 +39,7 @@ type KanbanOptions struct {
 func DefaultKanban() KanbanOptions {
 	return KanbanOptions{
 		Columns: []string{}, Meta: []string{}, DoneColumns: []string{},
-		Priority: "priority", Due: "due", StatusChanged: "status_changed", Order: "order",
+		Priority: "priority", Due: "due", StatusChanged: "status_changed", Order: "order", Progress: "progress",
 		DueWarnDays: 7, DoneCutoffDays: 3,
 	}
 }
@@ -78,6 +81,7 @@ func parseKanban(raw any) KanbanOptions {
 	str("due", &k.Due)
 	str("statusChanged", &k.StatusChanged)
 	str("order", &k.Order)
+	str("progress", &k.Progress)
 	list("meta", &k.Meta)
 	num("dueWarnDays", &k.DueWarnDays)
 	list("doneColumns", &k.DoneColumns)
@@ -103,11 +107,13 @@ func (k KanbanOptions) properties(group string) []string {
 		}
 	}
 	add("file.name")
+	add("file.heading") // the title of a card: the first H1 of the note
 	add(group)
 	add(k.Priority)
 	add(k.Due)
 	add(k.StatusChanged)
 	add(k.Order)
+	add(k.Progress)
 	for _, m := range k.Meta {
 		add(m)
 	}
@@ -115,16 +121,13 @@ func (k KanbanOptions) properties(group string) []string {
 	return out
 }
 
-// NewKanban returns a new base with a kanban view of the notes in folder ("" = the whole vault).
+// NewKanban returns a new managed kanban (marker and system filters, see system.go) listing the
+// notes of folder ("" = the whole vault), the folder the file is created in.
 func NewKanban(folder string) []byte {
 	var b strings.Builder
 	folder = strings.Trim(folder, "/")
-	b.WriteString("filters:\n  and:\n    - file.ext == \"md\"\n")
-	if folder != "" {
-		expr := "file.inFolder(" + jsonString(folder) + ")"
-		b.WriteString("    - '" + strings.ReplaceAll(expr, "'", "''") + "'\n")
-	}
 	b.WriteString("views:\n  - type: kanban\n    name: Kanban\n    groupBy:\n      property: status\n      direction: ASC\n" +
 		"    kanban:\n      columns:\n        - Todo\n        - Doing\n        - Done\n      doneColumns:\n        - Done\n")
-	return []byte(b.String())
+	out, _ := EnforceSystem([]byte(b.String()), path.Join(folder, "Kanban.base"))
+	return out
 }

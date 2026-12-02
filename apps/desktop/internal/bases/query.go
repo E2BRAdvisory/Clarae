@@ -62,6 +62,9 @@ type RunOptions struct {
 	This   *Note             // the note embedding the base (for "this"), may be nil
 	Now    time.Time         // zero = time.Now()
 	Schema map[string]string // declared property types (.clarae/types.json)
+	// BasePath is the vault-relative path of the .base file. For a managed kanban the system filters
+	// are computed from it and the copies stored in the file are ignored; empty keeps the file's.
+	BasePath string
 	// OnPanic receives the first unexpected failure (a bug) of the engine in
 	// a run, recovered and turned into an error, so that it reaches the log.
 	OnPanic func(error)
@@ -116,6 +119,7 @@ func (b *Base) run(ctx context.Context, budget *runBudget, notes []*Note, viewIn
 		now = time.Now()
 	}
 
+	global := b.effectiveFilters(opts.BasePath)
 	var rows []*rowCtx
 	for _, n := range notes {
 		if err := ctx.Err(); err != nil {
@@ -123,7 +127,7 @@ func (b *Base) run(ctx context.Context, budget *runBudget, notes []*Note, viewIn
 		}
 		env := NewEnv(n, opts.This, now, b.Formulas)
 		env.run = budget
-		if b.Filters.Match(env) && v.Filters.Match(env) {
+		if global.Match(env) && v.Filters.Match(env) {
 			rows = append(rows, &rowCtx{note: n, env: env})
 		}
 	}
@@ -328,8 +332,9 @@ func columnCell(r *rowCtx, id string) Cell {
 }
 
 var fileKinds = map[string]string{
-	"name": KindLink, "basename": KindText, "path": KindText, "folder": KindText, "ext": KindText,
-	"size": KindNumber, "ctime": KindDateTime, "mtime": KindDateTime, "tags": KindList, "links": KindList,
+	"name": KindLink, "basename": KindText, "fullname": KindText, "heading": KindText, "path": KindText,
+	"folder": KindText, "ext": KindText, "size": KindNumber, "ctime": KindDateTime, "mtime": KindDateTime,
+	"tags": KindList, "links": KindList, "backlinks": KindList, "embeds": KindList,
 }
 
 func (b *Base) column(id string, schema map[string]string) Column {
