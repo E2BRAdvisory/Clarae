@@ -18,6 +18,7 @@ import { newCanvas } from '../canvas/commands';
 import { openGraph, openGraph3D, openLocalGraph, toggleGraph3D } from '../graph/commands';
 import { canCenterGraph } from '../graph/paths';
 import { newBase, newKanban } from '../bases/commands';
+import { baseToolbarFor } from '../bases/toolbar/bus';
 import { insertDrawing, newDrawing } from '../drawing/commands';
 import { sceneCommands, toolCommands } from '../drawing/sceneCommands';
 import { infoOf, useSync } from '../state/sync';
@@ -99,6 +100,12 @@ const canWrite = (): boolean => hasVault() && !readOnlyVault();
 const flagOn = (name: Feature): boolean => featureOn(useManaged.getState().features, name);
 const activePath = (): string | null => activeTab(store().layout)?.path ?? null;
 const hasNote = (): boolean => activePath() !== null;
+/** The toolbar of the base in the active tab (a managed kanban), where its commands act. */
+const baseToolbar = () => {
+  const v = store().vault;
+  const p = activePath();
+  return v && p && p.toLowerCase().endsWith('.base') ? baseToolbarFor(v.id, p) : null;
+};
 /** A Marp presentation is in focus and presentations are on (ADR-0047). */
 const hasDeck = (): boolean => isDeck(activePath() ?? '') && flagOn(Feature.Presentations);
 const syncInfo = () => infoOf(useSync.getState(), store().vault?.id);
@@ -351,6 +358,30 @@ export const commands: Command[] = [
     defaults: [],
     enabled: () => canWrite(),
     run: () => guard(newKanban()),
+  },
+  {
+    id: 'bases:new-task',
+    group: 'file',
+    feature: 'bases.kanban',
+    defaults: [],
+    enabled: () => baseToolbar()?.canWrite() === true,
+    run: () => baseToolbar()?.newTask(),
+  },
+  {
+    id: 'bases:focus-search',
+    group: 'file',
+    feature: 'bases.kanban',
+    defaults: [],
+    enabled: () => baseToolbar() !== null,
+    run: () => baseToolbar()?.focusSearch(),
+  },
+  {
+    id: 'bases:add-view',
+    group: 'file',
+    feature: 'bases.kanban',
+    defaults: [],
+    enabled: () => baseToolbar()?.canWrite() === true,
+    run: () => baseToolbar()?.addView(),
   },
   {
     id: 'drawing:insert',

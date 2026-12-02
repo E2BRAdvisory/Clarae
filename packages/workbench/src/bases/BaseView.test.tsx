@@ -92,4 +92,24 @@ describe('BaseView', () => {
     render(<BaseView vaultId={v.id} path="Geo.base" />);
     expect(await screen.findByText(/is not supported yet/)).toBeInTheDocument();
   });
+
+  it('renders the list layout in any base, grouped by a property', async () => {
+    initI18n('en');
+    const mock = installWailsMock();
+    const v = await api.vault.open('/v/Bases3');
+    const files = mock.vaults.get(v.id)?.files;
+    files?.set('Tasks/One.md', '---\nstatus: open\n---\nx');
+    files?.set('Tasks/Two.md', '---\nstatus: closed\n---\nx');
+    files?.set(
+      'Tasks/List.base',
+      'filters:\n  and:\n    - file.ext == "md"\nviews:\n  - type: list\n    name: Items\n    order:\n      - file.name\n      - status\n    groupBy:\n      property: status\n      direction: ASC\n',
+    );
+    render(<BaseView vaultId={v.id} path="Tasks/List.base" />);
+    expect(await screen.findByText('One')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.querySelectorAll('.base-list li')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: /closed/ })).toBeInTheDocument();
+    // Not a managed kanban: the bar is the plain one.
+    expect(screen.queryByRole('toolbar', { name: 'Base options' })).toBeNull();
+  });
 });

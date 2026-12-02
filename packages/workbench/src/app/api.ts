@@ -41,7 +41,7 @@ import * as TerminalAPI from '../../wailsjs/go/app/TerminalAPI';
 import * as PresenceAPI from '../../wailsjs/go/app/PresenceAPI';
 import type { GraphData, GraphOptions } from '../graph/types';
 import * as BasesAPI from '../../wailsjs/go/app/BasesAPI';
-import type { BaseInfo, BaseResult, ViewPatch } from '../bases/types';
+import type { BaseInfo, BasePatch, BaseResult, ViewPatch } from '../bases/types';
 import * as TemplatesAPI from '../../wailsjs/go/app/TemplatesAPI';
 import * as ComposerAPI from '../../wailsjs/go/app/ComposerAPI';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
@@ -78,6 +78,8 @@ export interface PresenceWatching {
 }
 export type NoteContent = Plain<app.NoteContent>;
 export type WriteResult = Plain<app.WriteResult>;
+/** The outcome of writing the text of a .base: `restored` when the core put back its system filters. */
+export type SourceWriteResult = Plain<app.SourceWriteResult>;
 export type MergeEditResult = Plain<app.MergeEditResult>;
 export type DrawingPreview = Plain<app.DrawingPreview>;
 export type AppSettings = Plain<app.AppSettings>;
@@ -103,6 +105,8 @@ export interface RenameFileEdit {
   path: string;
   hash: string;
   edits: RenameEdit[];
+  /** "kanban-system" marks the rewrite of a managed kanban's folder filter (not a link edit). */
+  kind?: string;
 }
 export interface RenamePlan {
   from: string;
@@ -314,6 +318,40 @@ export const api = {
       expectedHash: string,
     ): Promise<WriteResult> =>
       BasesAPI.UpdateView(vaultId, path, viewIndex, JSON.stringify(patch), expectedHash),
+    /** Runs a view over the notes matching a full-text search (an empty query is run). */
+    runWithOptions: (
+      vaultId: string,
+      path: string,
+      viewIndex: number,
+      thisPath: string,
+      options: { query: string },
+    ): Promise<BaseResult> =>
+      BasesAPI.RunWithOptions(vaultId, path, viewIndex, thisPath, JSON.stringify(options)),
+    /** Adds, removes or duplicates a view, or sets the filters of every view. */
+    updateBase: (
+      vaultId: string,
+      path: string,
+      patch: BasePatch,
+      expectedHash: string,
+    ): Promise<WriteResult> =>
+      BasesAPI.UpdateBase(vaultId, path, JSON.stringify(patch), expectedHash),
+    /**
+     * Replaces the text of a .base (the YAML editor). In a managed kanban the core puts back the
+     * marker and the system filters (`restored`); elsewhere the text is written as it is.
+     */
+    writeSource: (
+      vaultId: string,
+      basePath: string,
+      text: string,
+      expectedHash: string,
+    ): Promise<SourceWriteResult> => BasesAPI.WriteSource(vaultId, basePath, text, expectedHash),
+    /** The text of a new task note for a kanban view (nothing is written). */
+    newTaskContent: (
+      vaultId: string,
+      basePath: string,
+      viewIndex: number,
+      title: string,
+    ): Promise<string> => BasesAPI.NewTaskContent(vaultId, basePath, viewIndex, title),
     updateProperty: (
       vaultId: string,
       notePath: string,

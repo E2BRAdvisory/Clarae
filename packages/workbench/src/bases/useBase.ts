@@ -3,7 +3,7 @@ import { api } from '../app/api';
 import { onVaultChanges, type VaultChangeBatch } from '../app/fileChanges';
 import { dialog } from '../ui/dialogs';
 import { viewIndexByName } from './model';
-import type { BaseInfo, BaseResult, ViewPatch } from './types';
+import type { BaseInfo, BasePatch, BaseResult, ViewPatch } from './types';
 import { errorMessage } from '../util/errors';
 import { isConfigPath } from '../platform/vaultPaths';
 
@@ -26,11 +26,26 @@ export interface BaseState {
   error: string;
   loading: boolean;
   selectView: (i: number) => void;
-  patchView: (patch: ViewPatch) => Promise<void>;
+  /** Edits a view of the file: the one shown, or the one at viewIndex. */
+  patchView: (patch: ViewPatch, viewIndex?: number) => Promise<void>;
+  /**
+   * Edits the file as a whole (add, remove or duplicate a view; the filters of every view). Resolves
+   * true when it was written; `select` is the view shown afterwards.
+   */
+  patchBase: (patch: BasePatch, select?: number) => Promise<boolean>;
+  /** The full-text search the rows are restricted to ('' = none). */
+  query: string;
+  setQuery: (q: string) => void;
   setCell: (rowPath: string, key: string, hash: string, value: unknown) => Promise<void>;
   /** Several properties of a row in one write (a kanban card moved, ADR-0072); null removes one. */
-  setProps: (rowPath: string, hash: string, props: Record<string, unknown>) => Promise<void>;
+  setProps: (rowPath: string, hash: string, props: Record<string, unknown>) => Promise<boolean>;
   reload: () => void;
+  /** Like reload, resolved once the base shown is the one just read. */
+  refresh: () => Promise<void>;
+  /** The hash of the file as the last load or write left it (not the one a render captured). */
+  hash: () => string;
+  /** Records the hash a write of the file returned, before the next one reads it. */
+  track: (hash: string) => void;
 }
 
 const message = (e: unknown): string => errorMessage(e);
@@ -62,14 +77,23 @@ export function useBase(o: Options): BaseState {
   const [viewIndex, setViewIndex] = useState(-1);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  // The search belongs to one base: another base (or vault) starts without it.
+  const [asked, setAsked] = useState({ base: '', q: '' });
+  const base = `${vaultId}\n${path}`;
+  const query = asked.base === base ? asked.q : '';
   const seq = useRef(0);
   const viewRef = useRef(-1);
+  const queryRef = useRef('');
+  // The last hash known of the file: set by every load and by the answer of every write, so two edits
+  // in a row never carry the one a render captured before the first was written.
+  const hashRef = useRef('');
 
   const load = useCallback(async () => {
     const my = ++seq.current;
     try {
       const bi = await api.bases.load(vaultId, path);
       if (my !== seq.current) return;
+      hashRef.current = bi.hash;
       setInfo((prev) => same(prev, bi));
       if (bi.parseError) {
         setResult(null);
@@ -85,7 +109,10 @@ export function useBase(o: Options): BaseState {
         setError('');
         return;
       }
-      const res = await api.bases.run(vaultId, path, idx, thisPath);
+      const q = queryRef.current.trim();
+      const res = q
+        ? await api.bases.runWithOptions(vaultId, path, idx, thisPath, { query: q })
+        : await api.bases.run(vaultId, path, idx, thisPath);
       if (my !== seq.current) return;
       viewRef.current = idx;
       setViewIndex(idx);
@@ -100,6 +127,8 @@ export function useBase(o: Options): BaseState {
 
   useEffect(() => {
     viewRef.current = -1;
+    queryRef.current = '';
+    hashRef.current = '';
     const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
   }, [load]);
@@ -165,16 +194,51 @@ export function useBase(o: Options): BaseState {
   );
 
   const patchView = useCallback(
-    async (patch: ViewPatch) => {
-      if (!info) return;
+    async (patch: ViewPatch, viewIndex?: number) => {
+      if (!hashRef.current) return;
       try {
-        await api.bases.updateView(vaultId, path, Math.max(0, viewRef.current), patch, info.hash);
+        const res = await api.bases.updateView(
+          vaultId,
+          path,
+          viewIndex ?? Math.max(0, viewRef.current),
+          patch,
+          hashRef.current,
+        );
+        hashRef.current = res.hash;
       } catch (e) {
         await dialog.error(e);
       }
       await load();
     },
-    [info, vaultId, path, load],
+    [vaultId, path, load],
+  );
+
+  const patchBase = useCallback(
+    async (patch: BasePatch, select?: number) => {
+      if (!hashRef.current) return false;
+      let ok = true;
+      try {
+        const res = await api.bases.updateBase(vaultId, path, patch, hashRef.current);
+        hashRef.current = res.hash;
+        if (select !== undefined) viewRef.current = select;
+      } catch (e) {
+        ok = false;
+        await dialog.error(e);
+      }
+      await load();
+      return ok;
+    },
+    [vaultId, path, load],
+  );
+
+  const setQuery = useCallback(
+    (q: string) => {
+      if (queryRef.current === q) return;
+      queryRef.current = q;
+      setAsked({ base, q });
+      void load();
+    },
+    [load, base],
   );
 
   const setCell = useCallback(
@@ -191,13 +255,17 @@ export function useBase(o: Options): BaseState {
 
   const setProps = useCallback(
     async (rowPath: string, hash: string, props: Record<string, unknown>) => {
+      let ok = true;
       try {
         await api.bases.updateProperties(vaultId, rowPath, props, hash);
       } catch (e) {
         // A note changed meanwhile (another device, an editor) is not overwritten: the board reloads.
-        await dialog.error(e);
+        // The dialog is not awaited: the card rolls back and the board reloads behind it.
+        ok = false;
+        void dialog.error(e);
       }
       await load();
+      return ok;
     },
     [vaultId, load],
   );
@@ -210,8 +278,16 @@ export function useBase(o: Options): BaseState {
     loading,
     selectView,
     patchView,
+    patchBase,
+    query,
+    setQuery,
     setCell,
     setProps,
     reload: () => void load(),
+    refresh: load,
+    hash: () => hashRef.current,
+    track: (h: string) => {
+      hashRef.current = h;
+    },
   };
 }

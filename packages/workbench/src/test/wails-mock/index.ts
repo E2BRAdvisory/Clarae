@@ -14,7 +14,7 @@ import { capabilitiesFor, type Capabilities } from '../../platform';
 import { checkPassphrase } from '../../sync/strength';
 import { syntheticGraph } from '../../graph/synthetic';
 import type { GraphData, GraphOptions } from '../../graph/types';
-import { makeBasesAPI } from './bases';
+import { enforceSystem, isManaged, makeBasesAPI } from './bases';
 import { notesMock } from './notes';
 import { createHistoryAPI, newMockHistory, type MockHistory } from './history';
 import { mockMergeEdit, type MergeEditResult } from './mergeEdit';
@@ -917,6 +917,20 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
       }
       if (edits.length) files.push({ path: p, hash: hashOf(content), edits });
     }
+    // A managed kanban that moves has its folder filter rewritten, as one edit of its own file
+    // (links.PlanRename), so the explorer asks to confirm like it does with the core.
+    for (const [old, np] of moved) {
+      const content = v.files.get(old);
+      if (!old.endsWith('.base') || content === undefined || !isManaged(content)) continue;
+      const next = enforceSystem(content, np).text;
+      if (next === content || files.some((f) => f.path === old)) continue;
+      files.push({
+        path: old,
+        hash: hashOf(content),
+        kind: 'kanban-system',
+        edits: [{ line: 1, start: 0, end: content.length, old: content, new: next }],
+      });
+    }
     return { from, to, moves: [...moved].map(([f, t]) => ({ from: f, to: t })), files };
   }
 
@@ -1028,6 +1042,7 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
   const BasesAPI = makeBasesAPI({
     files: (id) => vaultOf(id).files,
     hashOf,
+    write: (id, path, content, hash) => VaultAPI.WriteNote(id, path, content, hash),
     updateProperty: (id, path, key, valueJSON, hash) =>
       PropertiesAPI.Update(id, path, key, valueJSON, hash),
     removeProperty: (id, path, key, hash) => PropertiesAPI.Remove(id, path, key, hash),

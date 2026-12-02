@@ -1,13 +1,12 @@
 // Bases (M6-WP2): the tab view of a `.base` file and the shared renderer used by
 // `![[x.base]]` embeds. The query runs in Go (internal/bases); this file only shows the result
 // and sends edits back (view changes -> the .base YAML, cell edits -> the note frontmatter).
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../app/api';
 import { followLink } from '../app/actions';
 import { useAppStore } from '../state/store';
 import { infoOf, useSync } from '../state/sync';
-import { dialog } from '../ui/dialogs';
 import { propKinds, ValueEditor, type PropKind } from '../workspace/NoteProperties';
 import {
   availableColumns,
@@ -20,10 +19,16 @@ import {
 } from './model';
 import { useBase, type BaseState } from './useBase';
 import { KanbanView } from './kanban/KanbanView';
+import { lazyView } from '../ui/lazyView';
+import { KanbanToolbar } from './toolbar/KanbanToolbar';
 import type { BaseCell, BaseColumn, BaseInfo, BaseResult, BaseRow, BaseViewInfo } from './types';
 import './bases.css';
+import './toolbar/toolbar.css';
 import { Icon } from '../shell/icons';
 import { displayName } from '../embeds/media';
+
+// The YAML editor brings CodeMirror's YAML language: loaded when it opens (bundle budget, ADR-0020).
+const BaseYaml = lazyView(async () => ({ default: (await import('./BaseYaml')).BaseYaml }));
 
 interface BodyProps {
   vaultId: string;
@@ -367,49 +372,6 @@ function GroupBy({
   );
 }
 
-/** Raw YAML fallback for what the UI cannot edit (complex filters, formulas...). */
-function YamlEditor({
-  vaultId,
-  path,
-  onClose,
-}: {
-  vaultId: string;
-  path: string;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [text, setText] = useState('');
-  const [hash, setHash] = useState('');
-  useEffect(() => {
-    void api.vault.readNote(vaultId, path).then((n) => {
-      setText(n.content);
-      setHash(n.hash);
-    });
-  }, [vaultId, path]);
-  const save = async () => {
-    try {
-      await api.vault.writeNote(vaultId, path, text, hash);
-      onClose();
-    } catch (e) {
-      await dialog.error(e);
-    }
-  };
-  return (
-    <div className="base-yaml">
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        spellCheck={false}
-        aria-label={t('bases.yaml')}
-      />
-      <div className="row-controls">
-        <button onClick={() => void save()}>{t('bases.saveYaml')}</button>
-        <button onClick={onClose}>{t('common.cancel')}</button>
-      </div>
-    </div>
-  );
-}
-
 function Notices({ items }: { items: string[] }) {
   const { t } = useTranslation();
   if (items.length === 0) return null;
@@ -422,6 +384,55 @@ function Notices({ items }: { items: string[] }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+/** The list layout: one line per row (its first column as the title, the others after it). */
+function BaseList({ state, readOnly }: BodyProps) {
+  const { t } = useTranslation();
+  const res = state.result as BaseResult;
+  // Rows between two group starts form one list.
+  const starts = res.groups.length ? res.groups : [null];
+  const sections = starts.map((g, i) => {
+    const from = g ? g.start : 0;
+    const to = starts[i + 1]?.start ?? res.rows.length;
+    return { group: g, rows: res.rows.slice(from, to), from };
+  });
+  return (
+    <div className="base-lists">
+      {sections.map((s) => (
+        <section key={s.from}>
+          {s.group && (
+            <h4 className="base-group-title">
+              {s.group.key.k === 'null' ? t('bases.noValue') : cellText(s.group.key)}{' '}
+              <span className="muted">({s.group.count})</span>
+            </h4>
+          )}
+          <ul className="base-list">
+            {s.rows.map((row, i) => (
+              <li key={row.path + ':' + (s.from + i)}>
+                {res.columns.map((c, j) => {
+                  const cell = row.cells[j] as BaseCell;
+                  if (j > 0 && cell.k === 'null') return null;
+                  return (
+                    <span className={j === 0 ? 'base-list-title' : 'base-list-field'} key={c.id}>
+                      {j > 0 && <span className="base-card-label">{c.name}</span>}
+                      <Cell
+                        cell={cell}
+                        row={row}
+                        column={c}
+                        state={state}
+                        editable={canEdit(c, row, readOnly)}
+                      />
+                    </span>
+                  );
+                })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -448,6 +459,8 @@ function BaseBody(props: BodyProps) {
         <KanbanView state={state} readOnly={props.readOnly} />
       ) : view.type === 'cards' ? (
         <BaseCards {...props} />
+      ) : view.type === 'list' ? (
+        <BaseList {...props} />
       ) : (
         <BaseTable {...props} />
       )}
@@ -472,41 +485,61 @@ export function BaseView({ vaultId, path }: { vaultId: string; path: string }) {
   }, [state]);
   return (
     <div className="base-view">
-      <div className="base-toolbar">
-        <strong className="base-title">{displayName(path)}</strong>
-        {info && info.views.length > 0 && (
-          <select
-            aria-label={t('bases.view')}
-            value={state.viewIndex}
-            onChange={(e) => state.selectView(Number(e.target.value))}
-          >
-            {info.views.map((v, i) => (
-              <option key={i} value={i}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-        )}
-        {info && view?.supported && (
-          <>
-            {/* A kanban card shows a fixed set of properties: no column chooser. */}
-            {view.type !== 'kanban' && (
-              <ColumnChooser vaultId={vaultId} view={view} info={info} state={state} />
-            )}
-            {!readOnly && state.result && (
-              <GroupBy view={view} state={state} columns={state.result.columns} />
-            )}
-          </>
-        )}
-        <button className="base-yaml-btn" onClick={() => setYaml(!yaml)}>
-          {t('bases.editYaml')}
-        </button>
-      </div>
-      {info && view?.supported && !yaml && (
+      {info?.managed ? (
+        <KanbanToolbar
+          vaultId={vaultId}
+          path={path}
+          state={state}
+          readOnly={readOnly}
+          yamlOpen={yaml}
+          onYaml={() => setYaml(!yaml)}
+        />
+      ) : (
+        <div className="base-toolbar">
+          <strong className="base-title">{displayName(path)}</strong>
+          {info && info.views.length > 0 && (
+            <select
+              aria-label={t('bases.view')}
+              value={state.viewIndex}
+              onChange={(e) => state.selectView(Number(e.target.value))}
+            >
+              {info.views.map((v, i) => (
+                <option key={i} value={i}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {info && view?.supported && (
+            <>
+              {/* A kanban card shows a fixed set of properties: no column chooser. */}
+              {view.type !== 'kanban' && (
+                <ColumnChooser vaultId={vaultId} view={view} info={info} state={state} />
+              )}
+              {!readOnly && state.result && (
+                <GroupBy view={view} state={state} columns={state.result.columns} />
+              )}
+            </>
+          )}
+          <button className="base-yaml-btn" onClick={() => setYaml(!yaml)}>
+            {t('bases.editYaml')}
+          </button>
+        </div>
+      )}
+      {/* A managed kanban filters from its toolbar (the Filter panel). */}
+      {info && !info.managed && view?.supported && !yaml && (
         <Filters view={view} state={state} readOnly={readOnly} />
       )}
       {yaml ? (
-        <YamlEditor vaultId={vaultId} path={path} onClose={closeYaml} />
+        <Suspense fallback={null}>
+          <BaseYaml
+            vaultId={vaultId}
+            path={path}
+            readOnly={readOnly}
+            onClose={closeYaml}
+            onSaved={state.reload}
+          />
+        </Suspense>
       ) : (
         <BaseBody
           vaultId={vaultId}

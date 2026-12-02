@@ -1,0 +1,336 @@
+/* The bar of the tab of a managed kanban (ADR-0072, M34). Colours only from tokens. */
+.bt {
+  gap: 6px;
+}
+.bt .base-yaml-btn {
+  margin-left: 0;
+}
+.bt-spacer {
+  flex: 1 1 auto;
+}
+.bt-count {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bt-pop {
+  position: relative;
+}
+.bt-btn,
+.bt-new,
+.bt-add,
+.bt-chip,
+.bt-seg,
+.bt-view-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bt-btn[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.bt-btn-text {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bt-btn-sub {
+  font-size: 12px;
+}
+.bt-badge {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 11px;
+  text-align: center;
+}
+.bt-new {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.bt-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+  max-width: 340px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 20px var(--bg-active);
+}
+.bt-sort .bt-panel,
+.bt-group .bt-panel {
+  min-width: 280px;
+}
+.bt-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt-step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bt-views {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bt-view-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.bt-view-pick {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+}
+.bt-view-pick:hover,
+.bt-option.active {
+  background: var(--bg-hover);
+}
+.bt-view-pick[aria-current='true'] {
+  color: var(--accent);
+}
+.bt-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+  border-color: transparent;
+  background: transparent;
+}
+.bt-add {
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+}
+.bt-add.danger {
+  color: var(--danger);
+}
+.bt-row {
+  display: flex;
+  gap: 6px;
+}
+.bt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.bt-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bt-seg[aria-checked='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.bt-rule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bt-chip {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.bt-note {
+  margin: 0;
+  font-size: 12px;
+}
+.bt-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.bt-options {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bt-option {
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.bt-option[aria-selected='true'] .bt-option-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+.bt-empty {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.bt-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--accent);
+}
+.bt-search-input {
+  width: 180px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+}
+/* The Filter panel: a query builder in two sections. */
+.bt-filter .bt-panel {
+  min-width: 460px;
+  max-width: min(680px, 92vw);
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.bt-filters {
+  gap: 12px;
+}
+.bt-fsec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt-fhead {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.bt-flocked {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bt-fgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt-fgroup.nested {
+  padding: 6px 0 6px 8px;
+  border-left: 2px solid var(--border);
+}
+.bt-frow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bt-frow.locked {
+  padding: 4px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+.bt-fcode {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+input.bt-fcode {
+  flex: 1 1 200px;
+  width: auto;
+}
+.bt-fvalue {
+  flex: 1 1 120px;
+  width: auto;
+  min-width: 0;
+}
+.bt-filter-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+.bt-filter .bt-select {
+  max-width: 220px;
+}
+
+/* The Properties panel. */
+.bt-props {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bt-prop-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+}
+.bt-prop-row:hover {
+  background: var(--bg-hover);
+}
+.bt-prop-check {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.bt-prop-check input:disabled + .bt-option-label {
+  color: var(--text-muted);
+}
+.base-yaml .bt-note,
+.base-yaml .bt-filter-error {
+  padding: 4px 0;
+}
+
+/* The base list layout. */
+.base-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.base-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.base-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 2px 0;
+}
+.base-list-title {
+  font-weight: 600;
+}
+.base-list-field {
+  display: inline-flex;
+  gap: 4px;
+  color: var(--text-muted);
+}

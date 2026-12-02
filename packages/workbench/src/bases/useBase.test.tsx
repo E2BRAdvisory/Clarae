@@ -2,8 +2,9 @@
 // ignored, bursts run the query once, and a change during a slow run waits for it instead of
 // starting another one on the core (BasesAPI.Run may take seconds on a large vault).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { api } from '../app/api';
+import { dialog } from '../ui/dialogs';
 import { initI18n } from '../i18n';
 import { installWailsMock, type WailsMock } from '../test/wails-mock';
 import { baseNeedsRefresh, REFRESH_MS, useBase } from './useBase';
@@ -115,5 +116,48 @@ describe('useBase refresh', () => {
     await wait(200);
     expect(run).toHaveBeenCalledTimes(3); // one run for all of them
     expect(maxInFlight).toBe(1);
+  });
+});
+
+describe('useBase writes in a row', () => {
+  beforeEach(async () => {
+    initI18n('en');
+    mock = installWailsMock();
+    vaultId = (await api.vault.open('/v/Bases')).id;
+    const files = mock.vaults.get(vaultId)?.files;
+    files?.set('Tasks.base', BASE);
+    files?.set('A.md', '---\nstatus: open\n---\n');
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('applies two quick edits, slow writes and loads included, without a stale hash', async () => {
+    const slow =
+      <A extends unknown[], T>(real: (...a: A) => Promise<T>) =>
+      (...a: A): Promise<T> =>
+        new Promise((r) => setTimeout(r, 40)).then(() => real(...a));
+    const { result } = renderHook(() =>
+      useBase({ vaultId, path: 'Tasks.base', thisPath: 'Tasks.base' }),
+    );
+    await waitFor(() => expect(result.current.result).not.toBeNull());
+    const errors = vi.spyOn(dialog, 'error').mockResolvedValue(undefined);
+    const load = api.bases.load.bind(api.bases);
+    const upView = api.bases.updateView.bind(api.bases);
+    vi.spyOn(api.bases, 'load').mockImplementation(slow(load));
+    vi.spyOn(api.bases, 'updateView').mockImplementation(slow(upView));
+
+    // The second edit starts while the first one is being written and before any render caught up.
+    await act(async () => {
+      await Promise.all([
+        result.current.patchView({ renameView: 'First' }),
+        (async () => {
+          await new Promise((r) => setTimeout(r, 60));
+          await result.current.patchView({ limit: 5 });
+        })(),
+      ]);
+    });
+    expect(errors).not.toHaveBeenCalled();
+    const text = mock.vaults.get(vaultId)?.files.get('Tasks.base') ?? '';
+    expect(text).toContain('First');
+    expect(text).toContain('limit: 5');
   });
 });
