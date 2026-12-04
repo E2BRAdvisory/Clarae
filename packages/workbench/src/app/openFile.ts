@@ -10,6 +10,7 @@ import { can } from '../platform';
 import { setOpenInterceptor, useAppStore, type OpenOptions } from '../state/store';
 import { dialog } from '../ui/dialogs';
 import { errorCodeOf } from '../util/errors';
+import { flushAllNotes } from '../workspaces/flush';
 import { api } from './api';
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -57,6 +58,20 @@ export async function openExternally(path: string): Promise<void> {
   } catch (e) {
     await dialog.error(e);
   }
+}
+
+/**
+ * "Open with default app" of the explorer's context menu, for every file, those the application
+ * shows included: the edits still pending in the open tabs are written first, so the system's
+ * application opens what the user sees. Desktop only (capability openWithSystemApp).
+ */
+export async function openWithDefaultApp(path: string): Promise<void> {
+  try {
+    await flushAllNotes();
+  } catch {
+    // A tab that cannot save keeps its banner; the file on disk is opened as it is.
+  }
+  await openExternally(path);
 }
 
 /** Saves a copy of a file outside the vault (a download in the browser), errors in a dialog. */

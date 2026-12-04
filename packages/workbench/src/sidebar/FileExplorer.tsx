@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Entry } from '../app/api';
-import { downloadVaultFile, openExternally, opensInApp } from '../app/openFile';
+import { downloadVaultFile, openExternally, openWithDefaultApp, opensInApp } from '../app/openFile';
 import { can } from '../platform';
 import { featureOn, useManaged } from '../state/managed';
 import { useSharing } from '../state/sharing';
@@ -12,6 +12,7 @@ import { newBase, newKanban } from '../bases/commands';
 import { newPresentation } from '../marp/commands';
 import { newDrawing } from '../drawing/commands';
 import { newApplication } from '../webapp/commands';
+import { newOffice, type OfficeKind } from '../office/commands';
 import { createFolder, createNote, deleteEntry, promptRename, renameEntry } from '../app/actions';
 import { selectActivePath, useAppStore, type FileSort } from '../state/store';
 import { useTree } from '../state/queries';
@@ -29,6 +30,7 @@ import {
   displayName,
   displayPath,
   KIND_ICON,
+  useGatedKindsKey,
   openTarget,
   splitName,
 } from '../embeds/media';
@@ -196,6 +198,23 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   // The same condition as the command `app:new` (canEditWebapps): the flag, and a vault that may be written
   // (the menus below are only built for a vault that may be written).
   const webappsOn = useManaged((m) => featureOn(m.features, 'web_viewer'));
+  // The office documents (ADR-0074) are offered only with their reserved flags on.
+  const sheetsOn = useManaged((m) => featureOn(m.features, 'sheets'));
+  const documentsOn = useManaged((m) => featureOn(m.features, 'documents'));
+  const decksOn = useManaged((m) => featureOn(m.features, 'decks'));
+  const cadOn = useManaged((m) => featureOn(m.features, 'cad'));
+  const officeKinds = (
+    [
+      [sheetsOn, 'sheet'],
+      [documentsOn, 'textdoc'],
+      [decksOn, 'deck'],
+      [cadOn, 'cad'],
+    ] as const
+  )
+    .filter(([on]) => on)
+    .map(([, kind]) => kind);
+  // Names and icons of spreadsheets, documents, decks and drawings depend on their flags (ADR-0074).
+  const gatedKinds = useGatedKindsKey();
   const canShare = sharingOn && info.linked && info.kind === 'shared' && !info.mount;
   // Folders hidden by the rules: left out, or (with the eye button on) shown dimmed.
   const ruleHidden = useMemo(() => {
@@ -214,14 +233,14 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
       ).length,
     [entries, ruleHidden],
   );
-  const tree = useMemo(
-    () =>
-      buildTree(
-        entries.filter((e) => !isHidden(e.path) && (showHidden || !ruleHidden.has(e.path))),
-        sort,
-      ),
-    [entries, sort, showHidden, ruleHidden],
-  );
+  const tree = useMemo(() => {
+    // Names (and so the order by name) change with the flags of the gated kinds.
+    void gatedKinds;
+    return buildTree(
+      entries.filter((e) => !isHidden(e.path) && (showHidden || !ruleHidden.has(e.path))),
+      sort,
+    );
+  }, [entries, sort, showHidden, ruleHidden, gatedKinds]);
 
   // Only the rows in (or near) the viewport are mounted: with tens of thousands of notes the
   // full tree was 50,000 DOM nodes and seconds of render and toggle time.
@@ -253,6 +272,9 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
   };
   const newPresentationIn = async (dir: string) => {
     await guard(newPresentation({ dir }));
+  };
+  const newOfficeIn = async (kind: OfficeKind, dir: string) => {
+    await guard(newOffice(kind, { dir }));
   };
   const newApplicationIn = async (dir: string) => {
     await guard(newApplication({ dir }));
@@ -370,7 +392,8 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
     onSelect: () => useRecovery.getState().openNote(entry.path),
   });
   // A file the app shows opens in a tab (or to the right); any other file opens outside it
-  // (ADR-0047). On the desktop every file can also be shown in the file manager.
+  // (ADR-0047). On the desktop every file can also be opened with the system's default application
+  // (the app's own types included) and shown in the file manager.
   const openItems = (entry: Entry, toTheRight: boolean): MenuItem[] => [
     ...(opensInApp(entry.path)
       ? [
@@ -386,6 +409,15 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
                 },
               ]
             : []),
+          can('openWithSystemApp')
+            ? {
+                label: t('openFile.openWithApp'),
+                onSelect: () => void openWithDefaultApp(entry.path),
+              }
+            : {
+                label: t('openFile.download'),
+                onSelect: () => void downloadVaultFile(entry.path),
+              },
         ]
       : [
           can('openWithSystemApp')
@@ -447,6 +479,10 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
                 },
               ]
             : []),
+          ...officeKinds.map((kind) => ({
+            label: t(`commands.${kind}_new`),
+            onSelect: () => void newOfficeIn(kind, dirForNew(entry)),
+          })),
           ...(webappsOn
             ? [
                 {
@@ -741,6 +777,10 @@ export function FileExplorer({ vaultId }: { vaultId: string }) {
                     },
                   ]
                 : []),
+              ...officeKinds.map((kind) => ({
+                label: t(`commands.${kind}_new`),
+                onSelect: () => void newOfficeIn(kind, ''),
+              })),
               ...(webappsOn
                 ? [{ label: t('commands.app_new'), onSelect: () => void newApplicationIn('') }]
                 : []),
