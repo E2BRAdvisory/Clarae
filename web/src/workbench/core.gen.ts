@@ -6,7 +6,7 @@
 // with a time limit (`coreClient(core, ms)`; 0 = no limit). The host never writes a service or
 // method name by hand: ESLint refuses them outside this file. A new binding appears here after
 // `task gen` (docs/desktop-web-sync.md, "Contratto degli eventi").
-import type { app, auth, bases, cloudapi, composer, graph, history, importer, links, presence, search, sync, updater, vault, webview } from '@clarae/workbench/wailsjs/models';
+import type { app, auth, bases, cad, cloudapi, composer, graph, history, importer, links, officeapi, presence, search, sheet, sync, updater, vault, webview } from '@clarae/workbench/wailsjs/models';
 
 /** A model of the bindings as plain data: the core answers with JSON, not with model classes. */
 export type Data<T> = T extends (...args: never[]) => unknown
@@ -54,6 +54,23 @@ export interface CoreClient {
     UpdateView(arg1: string, arg2: string, arg3: number, arg4: string, arg5: string): Promise<Data<app.WriteResult>>;
     WriteSource(arg1: string, arg2: string, arg3: string, arg4: string): Promise<Data<app.SourceWriteResult>>;
   };
+  readonly CadAPI: {
+    Apply(arg1: string, arg2: Data<Array<cad.Op>>): Promise<Data<cad.Patch>>;
+    Close(arg1: string): Promise<void>;
+    Describe(arg1: string, arg2: Array<string>): Promise<Data<Array<cad.EntityInfo>>>;
+    ExportSVG(arg1: string): Promise<string>;
+    Info(arg1: string): Promise<Data<cad.Info>>;
+    New(): Promise<Data<officeapi.CadOpenResult>>;
+    Open(arg1: string): Promise<Data<officeapi.CadOpenResult>>;
+    OpenData(arg1: string): Promise<Data<officeapi.CadOpenResult>>;
+    Pick(arg1: string, arg2: number, arg3: number, arg4: number): Promise<Data<Array<cad.PickHit>>>;
+    QueryViewport(arg1: string, arg2: Data<cad.ViewportQuery>): Promise<Data<cad.ViewportResult>>;
+    Redo(arg1: string): Promise<Data<cad.Patch>>;
+    SelectBox(arg1: string, arg2: number, arg3: number, arg4: number, arg5: number, arg6: boolean): Promise<Array<string>>;
+    Serialize(arg1: string): Promise<string>;
+    Snap(arg1: string, arg2: number, arg3: number, arg4: Array<string>, arg5: number): Promise<Data<cad.SnapResult>>;
+    Undo(arg1: string): Promise<Data<cad.Patch>>;
+  };
   readonly ComposerAPI: {
     ApplyMerge(arg1: string, arg2: string, arg3: string, arg4: string): Promise<Data<composer.MergeResult>>;
     Extract(arg1: string, arg2: Data<composer.ExtractOptions>): Promise<Data<composer.ExtractResult>>;
@@ -63,6 +80,13 @@ export interface CoreClient {
   readonly ConfigAPI: {
     Effective(): Promise<Data<app.ConfigState>>;
     Refresh(): Promise<Data<app.ConfigState>>;
+  };
+  readonly DocxAPI: {
+    AddDocxImage(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.DocxAddedImage>>;
+    CloseDocx(arg1: string): Promise<void>;
+    OpenDocx(arg1: string): Promise<Data<officeapi.DocxOpenResult>>;
+    ReadImage(arg1: string, arg2: string): Promise<Data<officeapi.DocxImage>>;
+    SaveDocx(arg1: string, arg2: string): Promise<string>;
   };
   readonly DrawingAPI: {
     ImportLegacy(arg1: string, arg2: string): Promise<string>;
@@ -105,6 +129,16 @@ export interface CoreClient {
     Suggest(arg1: string, arg2: string, arg3: string, arg4: string, arg5: number): Promise<Data<Array<links.Suggestion>>>;
     UnlinkedMentions(arg1: string, arg2: string): Promise<Data<Array<links.Mention>>>;
   };
+  readonly OfficeAPI: {
+    Blank(arg1: string): Promise<Data<officeapi.BlankDocument>>;
+    Kinds(): Promise<Array<string>>;
+  };
+  readonly PptxAPI: {
+    ClosePptx(arg1: string): Promise<void>;
+    OpenPptx(arg1: string): Promise<Data<officeapi.PptxOpenResult>>;
+    ReadMedia(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.PptxMedia>>;
+    SavePptx(arg1: string, arg2: string): Promise<Data<officeapi.PptxSaveResult>>;
+  };
   readonly PresenceAPI: {
     Move(arg1: string, arg2: string, arg3: Data<presence.Pos>): Promise<void>;
     Unwatch(arg1: string, arg2: string): Promise<void>;
@@ -145,6 +179,22 @@ export interface CoreClient {
     Share(arg1: string): Promise<Data<cloudapi.Share>>;
     UpdateShare(arg1: string, arg2: Data<cloudapi.UpdateShare>): Promise<Data<cloudapi.Share>>;
     VaultShares(arg1: string): Promise<Data<Array<cloudapi.Share>>>;
+  };
+  readonly SheetAPI: {
+    Apply(arg1: string, arg2: Data<Array<sheet.Op>>, arg3: Data<sheet.Window>): Promise<Data<sheet.Patch>>;
+    Cell(arg1: string, arg2: string, arg3: number, arg4: number): Promise<Data<sheet.CellDetail>>;
+    Close(arg1: string): Promise<void>;
+    ExportCSV(arg1: string, arg2: string, arg3: string): Promise<string>;
+    ImportCSV(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.SheetOpened>>;
+    Info(arg1: string): Promise<Data<sheet.Info>>;
+    Layout(arg1: string, arg2: string): Promise<Data<sheet.Layout>>;
+    Open(arg1: string, arg2: string): Promise<Data<officeapi.SheetOpened>>;
+    Query(arg1: string, arg2: string, arg3: number, arg4: number, arg5: number, arg6: number): Promise<Data<Array<sheet.RenderCell>>>;
+    Redo(arg1: string, arg2: Data<sheet.Window>): Promise<Data<sheet.Patch>>;
+    Serialize(arg1: string): Promise<string>;
+    SetLocale(arg1: string, arg2: string): Promise<void>;
+    Styles(arg1: string, arg2: number): Promise<Data<Array<sheet.StyleDTO>>>;
+    Undo(arg1: string, arg2: Data<sheet.Window>): Promise<Data<sheet.Patch>>;
   };
   readonly SyncAPI: {
     ConflictTexts(arg1: string, arg2: number): Promise<Data<app.ConflictTexts>>;
@@ -230,6 +280,7 @@ export interface CoreClient {
     RevealInFolder(arg1: string, arg2: string): Promise<void>;
     SaveAttachment(arg1: string, arg2: string, arg3: string, arg4: string): Promise<string>;
     Trash(arg1: string, arg2: string): Promise<string>;
+    WriteBinary(arg1: string, arg2: string, arg3: string, arg4: string): Promise<Data<app.WriteResult>>;
     WriteConfig(arg1: string, arg2: string, arg3: string): Promise<void>;
     WriteNote(arg1: string, arg2: string, arg3: string, arg4: string): Promise<Data<app.WriteResult>>;
   };
@@ -264,30 +315,40 @@ export const BINDINGS = {
   AIAPI: ['Cancel', 'SetKey', 'Start', 'Status'],
   AuthAPI: ['Login', 'Logout', 'ReregisterDevice', 'Status'],
   BasesAPI: ['Load', 'NewBaseContent', 'NewKanbanContent', 'NewTaskContent', 'Run', 'RunWithOptions', 'UpdateBase', 'UpdateProperties', 'UpdateProperty', 'UpdateView', 'WriteSource'],
+  CadAPI: ['Apply', 'Close', 'Describe', 'ExportSVG', 'Info', 'New', 'Open', 'OpenData', 'Pick', 'QueryViewport', 'Redo', 'SelectBox', 'Serialize', 'Snap', 'Undo'],
   ComposerAPI: ['ApplyMerge', 'Extract', 'PlanMerge', 'SuggestTitle'],
   ConfigAPI: ['Effective', 'Refresh'],
+  DocxAPI: ['AddDocxImage', 'CloseDocx', 'OpenDocx', 'ReadImage', 'SaveDocx'],
   DrawingAPI: ['ImportLegacy', 'Preview', 'SavePreview', 'WriteExport'],
   ExportAPI: ['Print', 'SaveFile', 'SaveHTML'],
   GraphAPI: ['Build'],
   HistoryAPI: ['GetSettings', 'List', 'ListDeleted', 'Read', 'Restore', 'SetSettings'],
   ImporterAPI: ['Cancel', 'DefaultFolder', 'Detect', 'ListSources', 'PickFile', 'Preview', 'Report', 'Run'],
   LinksAPI: ['ApplyRename', 'Backlinks', 'Outgoing', 'PlanRename', 'Resolve', 'Suggest', 'UnlinkedMentions'],
+  OfficeAPI: ['Blank', 'Kinds'],
+  PptxAPI: ['ClosePptx', 'OpenPptx', 'ReadMedia', 'SavePptx'],
   PresenceAPI: ['Move', 'Unwatch', 'Watch'],
   PropertiesAPI: ['Keys', 'Remove', 'Schema', 'SetType', 'Update'],
   SearchAPI: ['Explain', 'Query'],
   SettingsAPI: ['Capabilities', 'Get', 'Info', 'Set'],
   SharingAPI: ['AcceptShare', 'CreateCloudShare', 'CreateShare', 'DeclineShare', 'Invitations', 'ListShares', 'Mounts', 'OpenMount', 'RemoveGrant', 'RemoveMount', 'RevokeShare', 'SearchDirectoryGroups', 'SearchDirectoryUsers', 'SetGrant', 'Share', 'UpdateShare', 'VaultShares'],
+  SheetAPI: ['Apply', 'Cell', 'Close', 'ExportCSV', 'ImportCSV', 'Info', 'Layout', 'Open', 'Query', 'Redo', 'Serialize', 'SetLocale', 'Styles', 'Undo'],
   SyncAPI: ['ConflictTexts', 'Conflicts', 'CopyVerdict', 'DeleteCloudVault', 'Devices', 'History', 'Info', 'LinkExisting', 'LinkNew', 'ListCloudVaults', 'ListDeletedCloudVaults', 'RenameCloudVault', 'ResolveConflict', 'RestoreCloudVault', 'RestoreRevision', 'RetryUnsent', 'RevisionText', 'RevokeDevice', 'SetPaused', 'SetPollInterval', 'Status', 'SyncNow', 'Unlink', 'Unsent', 'Usage'],
   TagsAPI: ['List'],
   TemplatesAPI: ['Create', 'CreateFromTemplate', 'DailyAdjacent', 'DeclineMigration', 'Expand', 'List', 'Migrate', 'MigrationPlan', 'NewUnique', 'OpenDaily', 'ReadSettings', 'WriteSettings'],
   TerminalAPI: ['CanOpen', 'Close', 'Dock', 'List', 'Open', 'Resize', 'Snapshot', 'State', 'Undock', 'Write'],
   UpdaterAPI: ['Check', 'GetSettings', 'Install', 'SetSettings', 'Skip', 'Status'],
-  VaultAPI: ['CloseVault', 'CreateFolder', 'DownloadFile', 'ExportZip', 'ListOpen', 'ListRecent', 'ListTree', 'MergeEdit', 'OpenVault', 'OpenWithSystemApp', 'PickFolder', 'ReadBinary', 'ReadConfig', 'ReadNote', 'RebuildIndex', 'Rename', 'RevealInFolder', 'SaveAttachment', 'Trash', 'WriteConfig', 'WriteNote'],
+  VaultAPI: ['CloseVault', 'CreateFolder', 'DownloadFile', 'ExportZip', 'ListOpen', 'ListRecent', 'ListTree', 'MergeEdit', 'OpenVault', 'OpenWithSystemApp', 'PickFolder', 'ReadBinary', 'ReadConfig', 'ReadNote', 'RebuildIndex', 'Rename', 'RevealInFolder', 'SaveAttachment', 'Trash', 'WriteBinary', 'WriteConfig', 'WriteNote'],
   VaultCryptoAPI: ['Activity', 'ChangePassphrase', 'DiskEncryption', 'Lock', 'RegenerateRecoveryKey', 'SetPassphrase', 'Unlock'],
   WebViewAPI: ['Back', 'ClearData', 'Close', 'CloseVault', 'Focus', 'Forward', 'Navigate', 'Open', 'Reload', 'ReserveKeys', 'SetBounds', 'SetVisible', 'Status'],
 } as const;
 
 export type ServiceName = keyof typeof BINDINGS;
+
+/** The services that clarae-office.wasm answers; every other service is the core's (ADR-0074 §6). */
+export const OFFICE_SERVICES = ['CadAPI', 'DocxAPI', 'OfficeAPI', 'PptxAPI', 'SheetAPI'] as const;
+
+export type OfficeServiceName = (typeof OFFICE_SERVICES)[number];
 
 /**
  * The client of the core: calls that reject with a CoreTimeoutError when no answer arrives within
@@ -328,6 +389,25 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
         WriteSource: (arg1: string, arg2: string, arg3: string, arg4: string) => call('BasesAPI', 'WriteSource', [arg1, arg2, arg3, arg4]),
       };
     },
+    get CadAPI(): CoreClient['CadAPI'] {
+      return {
+        Apply: (arg1: string, arg2: Data<Array<cad.Op>>) => call('CadAPI', 'Apply', [arg1, arg2]),
+        Close: (arg1: string) => call('CadAPI', 'Close', [arg1]),
+        Describe: (arg1: string, arg2: Array<string>) => call('CadAPI', 'Describe', [arg1, arg2]),
+        ExportSVG: (arg1: string) => call('CadAPI', 'ExportSVG', [arg1]),
+        Info: (arg1: string) => call('CadAPI', 'Info', [arg1]),
+        New: () => call('CadAPI', 'New', []),
+        Open: (arg1: string) => call('CadAPI', 'Open', [arg1]),
+        OpenData: (arg1: string) => call('CadAPI', 'OpenData', [arg1]),
+        Pick: (arg1: string, arg2: number, arg3: number, arg4: number) => call('CadAPI', 'Pick', [arg1, arg2, arg3, arg4]),
+        QueryViewport: (arg1: string, arg2: Data<cad.ViewportQuery>) => call('CadAPI', 'QueryViewport', [arg1, arg2]),
+        Redo: (arg1: string) => call('CadAPI', 'Redo', [arg1]),
+        SelectBox: (arg1: string, arg2: number, arg3: number, arg4: number, arg5: number, arg6: boolean) => call('CadAPI', 'SelectBox', [arg1, arg2, arg3, arg4, arg5, arg6]),
+        Serialize: (arg1: string) => call('CadAPI', 'Serialize', [arg1]),
+        Snap: (arg1: string, arg2: number, arg3: number, arg4: Array<string>, arg5: number) => call('CadAPI', 'Snap', [arg1, arg2, arg3, arg4, arg5]),
+        Undo: (arg1: string) => call('CadAPI', 'Undo', [arg1]),
+      };
+    },
     get ComposerAPI(): CoreClient['ComposerAPI'] {
       return {
         ApplyMerge: (arg1: string, arg2: string, arg3: string, arg4: string) => call('ComposerAPI', 'ApplyMerge', [arg1, arg2, arg3, arg4]),
@@ -340,6 +420,15 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
       return {
         Effective: () => call('ConfigAPI', 'Effective', []),
         Refresh: () => call('ConfigAPI', 'Refresh', []),
+      };
+    },
+    get DocxAPI(): CoreClient['DocxAPI'] {
+      return {
+        AddDocxImage: (arg1: string, arg2: string, arg3: string) => call('DocxAPI', 'AddDocxImage', [arg1, arg2, arg3]),
+        CloseDocx: (arg1: string) => call('DocxAPI', 'CloseDocx', [arg1]),
+        OpenDocx: (arg1: string) => call('DocxAPI', 'OpenDocx', [arg1]),
+        ReadImage: (arg1: string, arg2: string) => call('DocxAPI', 'ReadImage', [arg1, arg2]),
+        SaveDocx: (arg1: string, arg2: string) => call('DocxAPI', 'SaveDocx', [arg1, arg2]),
       };
     },
     get DrawingAPI(): CoreClient['DrawingAPI'] {
@@ -395,6 +484,20 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
         UnlinkedMentions: (arg1: string, arg2: string) => call('LinksAPI', 'UnlinkedMentions', [arg1, arg2]),
       };
     },
+    get OfficeAPI(): CoreClient['OfficeAPI'] {
+      return {
+        Blank: (arg1: string) => call('OfficeAPI', 'Blank', [arg1]),
+        Kinds: () => call('OfficeAPI', 'Kinds', []),
+      };
+    },
+    get PptxAPI(): CoreClient['PptxAPI'] {
+      return {
+        ClosePptx: (arg1: string) => call('PptxAPI', 'ClosePptx', [arg1]),
+        OpenPptx: (arg1: string) => call('PptxAPI', 'OpenPptx', [arg1]),
+        ReadMedia: (arg1: string, arg2: string, arg3: string) => call('PptxAPI', 'ReadMedia', [arg1, arg2, arg3]),
+        SavePptx: (arg1: string, arg2: string) => call('PptxAPI', 'SavePptx', [arg1, arg2]),
+      };
+    },
     get PresenceAPI(): CoreClient['PresenceAPI'] {
       return {
         Move: (arg1: string, arg2: string, arg3: Data<presence.Pos>) => call('PresenceAPI', 'Move', [arg1, arg2, arg3]),
@@ -444,6 +547,24 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
         Share: (arg1: string) => call('SharingAPI', 'Share', [arg1]),
         UpdateShare: (arg1: string, arg2: Data<cloudapi.UpdateShare>) => call('SharingAPI', 'UpdateShare', [arg1, arg2]),
         VaultShares: (arg1: string) => call('SharingAPI', 'VaultShares', [arg1]),
+      };
+    },
+    get SheetAPI(): CoreClient['SheetAPI'] {
+      return {
+        Apply: (arg1: string, arg2: Data<Array<sheet.Op>>, arg3: Data<sheet.Window>) => call('SheetAPI', 'Apply', [arg1, arg2, arg3]),
+        Cell: (arg1: string, arg2: string, arg3: number, arg4: number) => call('SheetAPI', 'Cell', [arg1, arg2, arg3, arg4]),
+        Close: (arg1: string) => call('SheetAPI', 'Close', [arg1]),
+        ExportCSV: (arg1: string, arg2: string, arg3: string) => call('SheetAPI', 'ExportCSV', [arg1, arg2, arg3]),
+        ImportCSV: (arg1: string, arg2: string, arg3: string) => call('SheetAPI', 'ImportCSV', [arg1, arg2, arg3]),
+        Info: (arg1: string) => call('SheetAPI', 'Info', [arg1]),
+        Layout: (arg1: string, arg2: string) => call('SheetAPI', 'Layout', [arg1, arg2]),
+        Open: (arg1: string, arg2: string) => call('SheetAPI', 'Open', [arg1, arg2]),
+        Query: (arg1: string, arg2: string, arg3: number, arg4: number, arg5: number, arg6: number) => call('SheetAPI', 'Query', [arg1, arg2, arg3, arg4, arg5, arg6]),
+        Redo: (arg1: string, arg2: Data<sheet.Window>) => call('SheetAPI', 'Redo', [arg1, arg2]),
+        Serialize: (arg1: string) => call('SheetAPI', 'Serialize', [arg1]),
+        SetLocale: (arg1: string, arg2: string) => call('SheetAPI', 'SetLocale', [arg1, arg2]),
+        Styles: (arg1: string, arg2: number) => call('SheetAPI', 'Styles', [arg1, arg2]),
+        Undo: (arg1: string, arg2: Data<sheet.Window>) => call('SheetAPI', 'Undo', [arg1, arg2]),
       };
     },
     get SyncAPI(): CoreClient['SyncAPI'] {
@@ -541,6 +662,7 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
         RevealInFolder: (arg1: string, arg2: string) => call('VaultAPI', 'RevealInFolder', [arg1, arg2]),
         SaveAttachment: (arg1: string, arg2: string, arg3: string, arg4: string) => call('VaultAPI', 'SaveAttachment', [arg1, arg2, arg3, arg4]),
         Trash: (arg1: string, arg2: string) => call('VaultAPI', 'Trash', [arg1, arg2]),
+        WriteBinary: (arg1: string, arg2: string, arg3: string, arg4: string) => call('VaultAPI', 'WriteBinary', [arg1, arg2, arg3, arg4]),
         WriteConfig: (arg1: string, arg2: string, arg3: string) => call('VaultAPI', 'WriteConfig', [arg1, arg2, arg3]),
         WriteNote: (arg1: string, arg2: string, arg3: string, arg4: string) => call('VaultAPI', 'WriteNote', [arg1, arg2, arg3, arg4]),
       };

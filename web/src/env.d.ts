@@ -8,6 +8,10 @@ declare const __CLARAE_CORE__: unknown;
 declare const __CLARAE_WORKER__: string;
 /** SHA-384 of that bundle (Subresource Integrity), checked before the worker starts (bridge.ts). */
 declare const __CLARAE_WORKER_INTEGRITY__: string;
+/** URL of the bundled worker that runs the office module (scripts/esbuild.mjs). */
+declare const __CLARAE_OFFICE_WORKER__: string;
+/** SHA-384 of that bundle, checked before the worker starts (office.ts). */
+declare const __CLARAE_OFFICE_WORKER_INTEGRITY__: string;
 /** Version stamped by the build. */
 declare const __CLARAE_VERSION__: string;
 /** Go's loader for the core (build/wasm/wasm_exec.js, produced by `task wasm-core`). */

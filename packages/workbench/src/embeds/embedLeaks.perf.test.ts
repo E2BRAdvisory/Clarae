@@ -49,7 +49,7 @@ let live: Set<string>;
 
 function binary(path: string): BinaryContent {
   const mime = path.endsWith('.pdf') ? 'application/pdf' : 'image/png';
-  return { path, mime, data: btoa(`bytes of ${path}`), size: `bytes of ${path}`.length };
+  return { path, mime, data: btoa(`bytes of ${path}`), size: `bytes of ${path}`.length, hash: '' };
 }
 
 const backend = {

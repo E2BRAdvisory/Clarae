@@ -18,8 +18,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"clarae/apps/desktop/internal/app"
+	"clarae/apps/desktop/internal/officeapi"
 	"clarae/apps/desktop/internal/platform"
-	"clarae/apps/desktop/internal/rpc"
 	"clarae/apps/desktop/internal/shell"
 	"clarae/apps/desktop/internal/telemetry"
 )
@@ -106,12 +106,14 @@ func run() int {
 	// The separate window of the terminal goes when the application stops (the sessions go with the core).
 	lc.CloseWindowsOnStop(func() { host.CloseTerminalWindow(context.Background()) })
 
-	dispatcher := rpc.New()
-	for _, s := range a.Services() {
-		if err := dispatcher.Register(s); err != nil {
-			logger.Error().Err(err).Msg("register service")
-			return 1
-		}
+	// One process answers both lists: the services of the core and those of the document editors
+	// (ADR-0074 §6; in the browser they are two WebAssembly modules).
+	office := officeapi.NewOffice()
+	defer func() { _ = office.Close() }()
+	dispatcher, err := newDispatcher(a, office)
+	if err != nil {
+		logger.Error().Err(err).Msg("register service")
+		return 1
 	}
 
 	// A clarae:// URL on our own command line (first instance launched by the OS).

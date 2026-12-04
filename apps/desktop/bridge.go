@@ -6,6 +6,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"clarae/apps/desktop/internal/app"
+	"clarae/apps/desktop/internal/officeapi"
 	"clarae/apps/desktop/internal/rpc"
 	"clarae/apps/desktop/internal/shell"
 )
@@ -34,6 +36,18 @@ type CoreBridge struct {
 	d       *rpc.Dispatcher
 	lc      *shell.Lifecycle
 	uploads *shell.UploadStore
+}
+
+// newDispatcher registers every service of the application and of the document editors
+// (officeapi, ADR-0074 §6): on the desktop they are one process and one dispatcher.
+func newDispatcher(a *app.App, o *officeapi.Office) (*rpc.Dispatcher, error) {
+	d := rpc.New()
+	for _, s := range append(a.Services(), officeapi.Services(o)...) {
+		if err := d.Register(s); err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
 }
 
 // NewCoreBridge puts a dispatcher, and the lifecycle of the core, behind one Wails service.

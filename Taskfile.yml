@@ -266,6 +266,12 @@ tasks:
       - cd apps/desktop && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w -X main.Version={{.VERSION}}" -o {{.ROOT_DIR}}/{{.WASM_OUT}}/clarae-core.wasm ./cmd/clarae-core
       - install -m 0644 "$(go env GOROOT)/lib/wasm/wasm_exec.js" {{.WASM_OUT}}/wasm_exec.js
 
+  wasm-office:
+    desc: The document engines as WebAssembly (apps/desktop/cmd/clarae-office), the second module of the workbench (ADR-0074 §6)
+    cmds:
+      - mkdir -p {{.WASM_OUT}}
+      - cd apps/desktop && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o {{.ROOT_DIR}}/{{.WASM_OUT}}/clarae-office.wasm ./cmd/clarae-office
+
   test-wasm:
     desc: Desktop Go core tests as WebAssembly under Node, with the sqlite-wasm bridge (ADR-0030)
     dir: apps/desktop
@@ -326,11 +332,14 @@ tasks:
 
   e2e-desktop:
     desc: Desktop UI against the in-memory Wails mock
+    # office.spec.ts runs the real engines behind the mock (clarae-office.wasm)
+    deps: [wasm-office]
     cmds:
       - yarn workspace @clarae/desktop-frontend run e2e
 
   e2e-desktop-prod:
     desc: Drawing/graph/canvas specs on the minified production bundle (ADR-0025)
+    deps: [wasm-office]
     cmds:
       - yarn workspace @clarae/desktop-frontend run e2e:prod
 
@@ -341,7 +350,7 @@ tasks:
 
   e2e-matrix:
     desc: The desktop UI specs on both targets, desktop-mock and web-core (web/playwright.workbench-ui.config.ts)
-    deps: [wasm-core]
+    deps: [wasm-core, wasm-office]
     cmds:
       - yarn workspace @clarae/web run e2e:workbench-ui {{.CLI_ARGS}}
 
@@ -480,6 +489,7 @@ tasks:
     cmds:
       - sh scripts/release/check-editor-switches.sh
       - task: wasm-core
+      - task: wasm-office
       - task: wailsjs
       - CLARAE_VERSION={{.VERSION}} yarn workspace @clarae/web run build
       - sh scripts/release/check-dist.sh {{.WEB_DIR}}/dist
@@ -490,7 +500,7 @@ tasks:
   # console of 1.5.0 was 4 kB over, found only by the release workflow, and 1.5.0 was never published).
   web-budget:
     desc: Production build of the Web UI into .dev/web-budget (git-ignored scratch), to hold the bundle budgets (ADR-0020)
-    deps: [wasm-core, wailsjs]
+    deps: [wasm-core, wasm-office, wailsjs]
     cmds:
       - CLARAE_DIST={{.ROOT_DIR}}/.dev/web-budget/dist CLARAE_VERSION={{.VERSION}} yarn workspace @clarae/web exec node scripts/esbuild.mjs build
 

@@ -101,6 +101,18 @@ for (const file of readdirSync(appDir)
 }
 if (services.length === 0) fail('no binding found');
 
+// The services of the office module (clarae-office.wasm, ADR-0074 §6): the bindings generator lists
+// them next to the bindings, and the web host sends their calls to the second module.
+const officeListPath = join(wailsGo, 'office-services.json');
+const officeServices = existsSync(officeListPath)
+  ? JSON.parse(readFileSync(officeListPath, 'utf8'))
+  : [];
+if (!Array.isArray(officeServices) || officeServices.some((n) => typeof n !== 'string'))
+  fail('office-services.json must be an array of service names');
+for (const n of officeServices)
+  if (!services.some((s) => s.service === n))
+    fail(`office-services.json names ${n}, which has no binding`);
+
 const ret = typeOf;
 const lines = [];
 const w = (s = '') => lines.push(s);
@@ -163,6 +175,13 @@ for (const { service, methods } of services)
 w('} as const;');
 w();
 w('export type ServiceName = keyof typeof BINDINGS;');
+w();
+w(
+  "/** The services that clarae-office.wasm answers; every other service is the core's (ADR-0074 §6). */",
+);
+w(`export const OFFICE_SERVICES = [${officeServices.map((n) => `'${n}'`).join(', ')}] as const;`);
+w();
+w('export type OfficeServiceName = (typeof OFFICE_SERVICES)[number];');
 w();
 w('/**');
 w(

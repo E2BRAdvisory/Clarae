@@ -39,6 +39,11 @@ import * as GraphAPI from '../../wailsjs/go/app/GraphAPI';
 import * as WebViewAPI from '../../wailsjs/go/app/WebViewAPI';
 import * as TerminalAPI from '../../wailsjs/go/app/TerminalAPI';
 import * as PresenceAPI from '../../wailsjs/go/app/PresenceAPI';
+import * as OfficeAPI from '../../wailsjs/go/app/OfficeAPI';
+import * as SheetAPI from '../../wailsjs/go/app/SheetAPI';
+import * as DocxAPI from '../../wailsjs/go/app/DocxAPI';
+import * as PptxAPI from '../../wailsjs/go/app/PptxAPI';
+import * as CadAPI from '../../wailsjs/go/app/CadAPI';
 import type { GraphData, GraphOptions } from '../graph/types';
 import * as BasesAPI from '../../wailsjs/go/app/BasesAPI';
 import type { BaseInfo, BasePatch, BaseResult, ViewPatch } from '../bases/types';
@@ -48,11 +53,27 @@ import { EventsOn } from '../../wailsjs/runtime/runtime';
 import type { EventName, EventPayload } from './events.gen';
 import type { Capabilities } from '../platform';
 import type { Schemas } from '@clarae/api-client';
-import type { app, auth, composer, links, search, sync, vault } from '../../wailsjs/go/models';
+import type {
+  app,
+  auth,
+  composer,
+  links,
+  officeapi,
+  search,
+  sync,
+  vault,
+} from '../../wailsjs/go/models';
 import * as HistoryAPI from '../../wailsjs/go/app/HistoryAPI';
 import type { history as localHistory } from '../../wailsjs/go/models';
 
 type Plain<T> = Omit<T, 'convertValues'>;
+
+/** Model namespaces of the office engines (ADR-0074), for the editors' types. */
+export type {
+  sheet as SheetModel,
+  cad as CadModel,
+  officeapi as OfficeModel,
+} from '../../wailsjs/go/models';
 
 export type VaultInfo = Plain<app.VaultInfo>;
 export type ExportResult = Plain<app.ExportResult>;
@@ -88,6 +109,8 @@ export type SearchHit = Plain<search.Hit>;
 export type SearchResults = Omit<Plain<search.Results>, 'hits'> & { hits: SearchHit[] };
 export type SearchSort = 'relevance' | 'name' | 'modified';
 export type BinaryContent = Plain<app.BinaryContent>;
+/** An empty document of an office kind (ADR-0074): its bytes in base64 and its extension (".xlsx"). */
+export type BlankDocument = Plain<officeapi.BlankDocument>;
 export type TagCount = Plain<app.TagCount>;
 export type PropertyKey = Plain<app.PropertyKey>;
 export type Suggestion = Plain<links.Suggestion>;
@@ -233,6 +256,16 @@ export const api = {
       VaultAPI.WriteConfig(vaultId, name, content),
     readBinary: (vaultId: string, path: string): Promise<BinaryContent> =>
       VaultAPI.ReadBinary(vaultId, path),
+    /**
+     * Writes a binary file (base64) like writeNote: atomic, `expectedHash` is the hash of the version
+     * the caller read ("" creates, and fails if the file exists); a stale hash is a `conflict`.
+     */
+    writeBinary: (
+      vaultId: string,
+      path: string,
+      dataBase64: string,
+      expectedHash: string,
+    ): Promise<WriteResult> => VaultAPI.WriteBinary(vaultId, path, dataBase64, expectedHash),
     saveAttachment: (vaultId: string, dir: string, name: string, base64: string): Promise<string> =>
       VaultAPI.SaveAttachment(vaultId, dir, name, base64),
     /** Opens a file with the system's application for its type (capability openWithSystemApp). */
@@ -244,6 +277,65 @@ export const api = {
     /** Saves a copy of a file outside the vault: a download in the browser, "save as" on the desktop. */
     downloadFile: (vaultId: string, path: string): Promise<ExportResult> =>
       VaultAPI.DownloadFile(vaultId, path),
+  },
+  /**
+   * The document engines of ADR-0074. On the web they live in a second WebAssembly module, loaded on
+   * the first call; the facade does not tell: both hosts expose them as window.go.app.OfficeAPI.
+   */
+  office: {
+    /** An empty document of a kind: "sheet" (.xlsx), "textdoc" (.docx), "deck" (.pptx), "cad" (.dxf). */
+    blank: (kind: string): Promise<BlankDocument> => OfficeAPI.Blank(kind),
+    kinds: (): Promise<string[]> => OfficeAPI.Kinds(),
+  },
+  /** Spreadsheet engine (ADR-0075): sessions in Go, a delta protocol over the visible window. */
+  sheet: {
+    apply: SheetAPI.Apply,
+    cell: SheetAPI.Cell,
+    close: SheetAPI.Close,
+    exportCSV: SheetAPI.ExportCSV,
+    importCSV: SheetAPI.ImportCSV,
+    info: SheetAPI.Info,
+    layout: SheetAPI.Layout,
+    open: SheetAPI.Open,
+    query: SheetAPI.Query,
+    redo: SheetAPI.Redo,
+    serialize: SheetAPI.Serialize,
+    setLocale: SheetAPI.SetLocale,
+    styles: SheetAPI.Styles,
+    undo: SheetAPI.Undo,
+  },
+  /** Document engine (ADR-0076): .docx to and from ProseMirror JSON (internal/office/docx/schema.md). */
+  docx: {
+    addDocxImage: DocxAPI.AddDocxImage,
+    closeDocx: DocxAPI.CloseDocx,
+    openDocx: DocxAPI.OpenDocx,
+    readImage: DocxAPI.ReadImage,
+    saveDocx: DocxAPI.SaveDocx,
+  },
+  /** Slide deck engine (ADR-0077): .pptx to and from the model of internal/office/pptx/model.md. */
+  pptx: {
+    closePptx: PptxAPI.ClosePptx,
+    openPptx: PptxAPI.OpenPptx,
+    readMedia: PptxAPI.ReadMedia,
+    savePptx: PptxAPI.SavePptx,
+  },
+  /** Technical drawing engine (ADR-0078): DXF sessions in Go, viewport queries, snap, undo. */
+  cad: {
+    apply: CadAPI.Apply,
+    close: CadAPI.Close,
+    describe: CadAPI.Describe,
+    exportSVG: CadAPI.ExportSVG,
+    info: CadAPI.Info,
+    new: CadAPI.New,
+    open: CadAPI.Open,
+    openData: CadAPI.OpenData,
+    pick: CadAPI.Pick,
+    queryViewport: CadAPI.QueryViewport,
+    redo: CadAPI.Redo,
+    selectBox: CadAPI.SelectBox,
+    serialize: CadAPI.Serialize,
+    snap: CadAPI.Snap,
+    undo: CadAPI.Undo,
   },
   drawing: {
     /**

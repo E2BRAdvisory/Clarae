@@ -14,6 +14,7 @@ import (
 
 	"clarae/apps/desktop/internal/app"
 	"clarae/apps/desktop/internal/crypto"
+	"clarae/apps/desktop/internal/officeapi"
 	"clarae/apps/desktop/internal/rpc"
 	"clarae/apps/desktop/internal/shell"
 )
@@ -50,11 +51,9 @@ func newBridge(t *testing.T, dataDir string) (*CoreBridge, *shell.Lifecycle, *ap
 	t.Helper()
 	h := &recordingHost{}
 	a := app.New(app.Options{DataDir: dataDir, Logger: zerolog.Nop(), Version: "test", KeyStore: crypto.NewMemoryStore(), Host: h})
-	d := rpc.New()
-	for _, s := range a.Services() {
-		if err := d.Register(s); err != nil {
-			t.Fatal(err)
-		}
+	d, err := newDispatcher(a, officeapi.NewOffice())
+	if err != nil {
+		t.Fatal(err)
 	}
 	lc := shell.NewLifecycle(a, nil)
 	b := NewCoreBridge(d, lc, shell.NewUploadStore())
@@ -127,8 +126,11 @@ func TestCoreBridgeErrorsAndMethods(t *testing.T) {
 	}
 	// Every service of the application is callable, with the methods the dispatcher lists.
 	m := b.Methods()
-	if len(m) != len(a.Services()) {
-		t.Fatalf("%d services listed, the application has %d", len(m), len(a.Services()))
+	if want := len(a.Services()) + len(officeapi.ServiceNames()); len(m) != want {
+		t.Fatalf("%d services listed, the application and the office module have %d", len(m), want)
+	}
+	if !contains(m["OfficeAPI"], "Blank") {
+		t.Fatalf("the office services are not callable through the bridge: %v", m)
 	}
 	if !contains(m["VaultAPI"], "OpenVault") || !contains(m["AuthAPI"], "Login") {
 		t.Fatalf("methods = %v", m)

@@ -395,7 +395,7 @@ function GroupEditor({ group, nested, ctx }: { group: Group; nested: boolean; ct
         >
           {CONJ.map((c) => (
             <option key={c} value={c}>
-              {t('bases.toolbar.filter.conj_' + c)}
+              {t(`bases.toolbar.filter.conj_${c}`)}
             </option>
           ))}
         </select>
@@ -533,7 +533,7 @@ function Row({ node, ctx }: { node: Exclude<FilterNode, Group>; ctx: Ctx }) {
       >
         {opList.map((o) => (
           <option key={o} value={o}>
-            {t('bases.toolbar.filter.op.' + o)}
+            {t(`bases.toolbar.filter.op.${o}`)}
           </option>
         ))}
       </select>

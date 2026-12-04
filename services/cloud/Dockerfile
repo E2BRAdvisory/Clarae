@@ -19,7 +19,8 @@ COPY apps/desktop/ apps/desktop/
 # The generator writes <root>/packages/workbench/wailsjs; it does not need the desktop frontend build.
 RUN mkdir -p packages/workbench && cd apps/desktop && CGO_ENABLED=0 go run ./internal/app/gen/bindings
 
-# 2. The desktop core as WebAssembly (apps/desktop/cmd/clarae-core), run in a Web Worker by the browser.
+# 2. The desktop core as WebAssembly (apps/desktop/cmd/clarae-core), run in a Web Worker by the browser, and the
+# document engines as a second module (cmd/clarae-office, ADR-0074 §6), loaded lazily in a worker of its own.
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS wasm
 WORKDIR /src
 COPY go.work go.work.sum ./
@@ -32,6 +33,7 @@ COPY apps/desktop/ apps/desktop/
 ARG VERSION=dev
 RUN mkdir -p /out && cd apps/desktop \
     && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /out/clarae-core.wasm ./cmd/clarae-core \
+    && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o /out/clarae-office.wasm ./cmd/clarae-office \
     && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /out/wasm_exec.js
 
 # 3. The Web UI: the console and the vault workbench.

@@ -71,7 +71,7 @@ test('a drawing and a presentation are created from their templates', async ({ p
     (await listVaultFiles(page)).find((p) => /^Drawing .*\.excalidraw$/.test(p)) ?? '';
   expect(await readVaultFile(page, drawing)).toContain('tpl-box');
 
-  await runCommand(page, 'New presentation from template');
+  await runCommand(page, 'New Marp presentation from template');
   await pick(page, 'Talk');
   await expect
     .poll(async () =>

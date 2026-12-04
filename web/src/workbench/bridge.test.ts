@@ -9,7 +9,7 @@ import {
   type CoreHandle,
   type VerifiedWorkerDeps,
 } from './bridge';
-import type { BindingHooks } from './core.gen';
+import { OFFICE_SERVICES, type BindingHooks } from './core.gen';
 import type { CoreAssets, FromWorker, HostRequest, ToWorker } from './protocol';
 
 const assets: CoreAssets = {
@@ -349,7 +349,8 @@ describe('installWailsGlobals', () => {
         go: { app: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
       }
     ).go.app;
-    expect(Object.keys(app)).toEqual(['VaultAPI', 'SettingsAPI']);
+    // the core's services, then the office module's (routed to it, see office.test.ts)
+    expect(Object.keys(app)).toEqual(['VaultAPI', 'SettingsAPI', ...OFFICE_SERVICES]);
     expect(Object.keys(app['VaultAPI']!)).toEqual(['ReadNote', 'OpenVault']);
     expect(await app['VaultAPI']!['ReadNote']!('v', 'a.md')).toEqual({
       s: 'VaultAPI',

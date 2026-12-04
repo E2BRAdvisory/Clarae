@@ -12,6 +12,11 @@ export interface CoreAssets {
   core: AssetRef;
   /** sqlite-wasm. */
   sqlite: AssetRef;
+  /**
+   * The document engines, clarae-office.wasm (ADR-0074 §6), loaded in a worker of their own on the first
+   * call of an office service. Absent in a build made without the module: those calls then fail.
+   */
+  office?: AssetRef;
 }
 
 export interface CoreConfig {
@@ -63,3 +68,17 @@ export type FromWorker =
   | { type: 'host'; id: number; request: HostRequest }
   /** A finished file the user asked to save: the page turns it into a download. */
   | { type: 'download'; name: string; bytes: ArrayBuffer };
+
+/**
+ * Messages between the page and the worker of the office module (office-worker.ts, office.ts). The
+ * module has no file system, no host and no events: a call and its answer are all there is.
+ */
+export type OfficeToWorker =
+  | { type: 'init'; asset: AssetRef }
+  | { type: 'call'; id: number; service: string; method: string; args: string }
+  | { type: 'shutdown'; id: number };
+
+export type OfficeFromWorker =
+  | { type: 'ready'; methods: Record<string, string[]> }
+  | { type: 'fatal'; error: string }
+  | { type: 'result'; id: number; result?: string; error?: string };

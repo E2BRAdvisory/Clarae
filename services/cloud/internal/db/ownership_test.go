@@ -358,6 +358,14 @@ func TestDepguardPackagesExist(t *testing.T) {
 		if !strings.Contains(pkg, "/internal/") {
 			continue // a third-party package
 		}
+		// The same configuration also guards the desktop module (core-no-office, ADR-0074 §6): its
+		// packages must exist there.
+		if drel, ok := strings.CutPrefix(pkg, "clarae/apps/desktop/"); ok {
+			if st, err := os.Stat(filepath.Join("../../../../apps/desktop", filepath.FromSlash(drel))); err != nil || !st.IsDir() {
+				t.Errorf(".golangci.yml: depguard denies %s, which is not a package of the desktop module: the rule matches nothing", pkg)
+			}
+			continue
+		}
 		rel, ok := strings.CutPrefix(pkg, module+"/")
 		if !ok {
 			t.Errorf(".golangci.yml: depguard denies %s, which is not under the module %s: the rule matches nothing", pkg, module)

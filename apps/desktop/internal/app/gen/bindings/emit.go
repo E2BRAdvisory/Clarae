@@ -12,8 +12,11 @@ import (
 	"bufio"
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -41,8 +44,16 @@ const generatedHeader = `// Cynhyrchwyd y ffeil hon yn awtomatig. PEIDIWCH Â MO
 
 // Generate returns the content of every file of wailsjs, by path relative to wailsjs (slash separated).
 // services are pointers to structs, as App.Services returns them.
-func Generate(services []any) (map[string][]byte, error) {
-	b, err := collect(services)
+func Generate(services []any) (map[string][]byte, error) { return GenerateWith(services, nil) }
+
+// OfficeServicesFile is the file, under wailsjs/go, that lists the services of the office module: the
+// web host routes their calls to clarae-office.wasm and the others to clarae-core.wasm (ADR-0074 §6).
+const OfficeServicesFile = "go/office-services.json"
+
+// GenerateWith is Generate for the services of two modules. The services of office are bound under
+// go/app like the others, so the frontend sees one API, and OfficeServicesFile names them.
+func GenerateWith(services, office []any) (map[string][]byte, error) {
+	b, err := collectAs(services, office)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +75,18 @@ func Generate(services []any) (map[string][]byte, error) {
 	models, err := b.models()
 	if err != nil {
 		return nil, err
+	}
+	if len(office) > 0 {
+		names := make([]string, 0, len(office))
+		for _, s := range office {
+			names = append(names, reflect.TypeOf(s).Elem().Name())
+		}
+		sort.Strings(names)
+		list, err := json.MarshalIndent(names, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		files[OfficeServicesFile] = append(list, '\n')
 	}
 	// Wails writes nothing when there is no class to declare.
 	if len(models) > 0 {

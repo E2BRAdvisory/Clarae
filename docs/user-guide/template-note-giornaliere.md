@@ -17,7 +17,7 @@ I template stanno nella cartella `.clarae/templates` del vault e sono di tre tip
 
 **Usare un template**
 
-- _Nuova nota da template_ chiede il template e il nome, e crea la nota. _Nuovo disegno da template_ e _Nuova presentazione da template_ chiedono il template e creano il file con il nome consueto.
+- _Nuova nota da template_ chiede il template e il nome, e crea la nota. _Nuovo disegno da template_ e _Nuova presentazione Marp da template_ chiedono il template e creano il file con il nome consueto.
 - _Applica template_ aggiunge un template al file aperto: in una nota al cursore, in un disegno al centro della vista, in una presentazione come slide dopo quella corrente.
 - In _Impostazioni → Note giornaliere e template_ potete scegliere il template di **ogni nuova nota**, di **ogni nuovo disegno** e di **ogni nuova presentazione**.
 

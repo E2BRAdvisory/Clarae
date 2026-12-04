@@ -1,5 +1,7 @@
 import type { BinaryContent } from '../app/api';
 import type { IconName } from '../shell/icons';
+import { Feature } from '@clarae/api-client/features';
+import { featureOn, useManaged } from '../state/managed';
 
 export type EmbedKind =
   | 'note'
@@ -12,6 +14,11 @@ export type EmbedKind =
   | 'base'
   | 'presentation'
   | 'webapp'
+  // The office documents of ADR-0074: they open in a tab only while their flag is on (GATED).
+  | 'sheet'
+  | 'textdoc'
+  | 'deck'
+  | 'cad'
   | 'other';
 
 const EXT: Record<string, EmbedKind> = {
@@ -41,6 +48,10 @@ const EXT: Record<string, EmbedKind> = {
   base: 'base',
   marp: 'presentation',
   webapp: 'webapp',
+  xlsx: 'sheet',
+  docx: 'textdoc',
+  pptx: 'deck',
+  dxf: 'cad',
 };
 
 /** The icon of each kind of file (file explorer, graph). */
@@ -55,6 +66,10 @@ export const KIND_ICON: Record<EmbedKind, IconName> = {
   base: 'table',
   presentation: 'slides',
   webapp: 'webapp',
+  sheet: 'grid',
+  textdoc: 'note',
+  deck: 'slides',
+  cad: 'cube',
   other: 'attach',
 };
 
@@ -83,6 +98,37 @@ const IN_APP: ReadonlySet<EmbedKind> = new Set<EmbedKind>([
 ]);
 
 /**
+ * The kinds that open in a tab only while their feature flag is on (ADR-0074 §1): with it off the file
+ * opens as before, with the system's application or a download, and keeps its extension in the name.
+ */
+const GATED: Partial<Record<EmbedKind, Feature>> = {
+  sheet: Feature.Sheets,
+  textdoc: Feature.Documents,
+  deck: Feature.Decks,
+  cad: Feature.Cad,
+};
+
+/**
+ * Subscribes a component to the flags of the gated kinds, so that names, icons and the view of a
+ * restored tab follow a profile that arrives (or changes) after the first render. The value is only a
+ * key: components call it to re-render, and read openTarget as usual.
+ */
+export function useGatedKindsKey(): string {
+  return useManaged((m) =>
+    Object.values(GATED)
+      .map((f) => (featureOn(m.features, f) ? '1' : '0'))
+      .join(''),
+  );
+}
+
+/** Whether the kind opens in a tab right now (the live flags of the open vault). */
+function opensInApp(kind: EmbedKind): boolean {
+  if (IN_APP.has(kind)) return true;
+  const flag = GATED[kind];
+  return flag !== undefined && featureOn(useManaged.getState().features, flag);
+}
+
+/**
  * Where a file of the vault opens (ADR-0047): in a tab of the application, or outside it (the
  * system's application on the desktop, a download in the browser). The path is a real file, so a
  * name without extension (LICENSE, Makefile, .gitignore) is not a note, unlike in classify.
@@ -90,7 +136,7 @@ const IN_APP: ReadonlySet<EmbedKind> = new Set<EmbedKind>([
 export function openTarget(path: string): 'in-app' | 'external' {
   const name = path.slice(path.lastIndexOf('/') + 1);
   if (name.lastIndexOf('.') <= 0) return 'external';
-  return IN_APP.has(classify(name)) ? 'in-app' : 'external';
+  return opensInApp(classify(name)) ? 'in-app' : 'external';
 }
 
 /** The legacy drawings of the third-party Excalidraw plugin, stored as notes: `Name.excalidraw.md`. */
@@ -100,7 +146,7 @@ const LEGACY_DRAWING = /\.excalidraw\.md$/i;
  * A file name split into the part the interface shows and the extension it keeps out of sight.
  * The extension is hidden only for the files that open in a tab of the application
  * (`openTarget(name) === 'in-app'`: notes, drawings, canvases, bases, applications, images, PDFs,
- * audio, video); a file opened outside it (.docx, .zip, LICENSE, .gitignore) keeps its whole name.
+ * audio, video, and the office documents while their flag is on); a file opened outside it (.docx, .zip, LICENSE, .gitignore) keeps its whole name.
  * `ext` keeps the case of the file and includes the dot; the legacy drawing `X.excalidraw.md`
  * splits as `X` and `.excalidraw.md`. Folders do not go through here.
  */

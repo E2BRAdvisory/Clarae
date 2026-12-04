@@ -81,6 +81,9 @@ type BinaryContent struct {
 	Mime string `json:"mime"`
 	Data string `json:"data"` // base64
 	Size int64  `json:"size"`
+	// Hash is the content hash of the file, the one ReadNote and WriteNote use: pass it back as
+	// expectedHash to WriteBinary to overwrite the file only if it is still what was read.
+	Hash string `json:"hash"`
 }
 
 // ReadBinary reads an attachment (up to 32 MB) as base64 with its MIME type.
@@ -108,7 +111,53 @@ func (v *VaultAPI) ReadBinary(vaultID, relPath string) (BinaryContent, error) {
 	if mt == "" {
 		mt = http.DetectContentType(c.Data)
 	}
-	return BinaryContent{Path: normalized, Mime: mt, Data: base64.StdEncoding.EncodeToString(c.Data), Size: c.Size}, nil
+	return BinaryContent{Path: normalized, Mime: mt, Data: base64.StdEncoding.EncodeToString(c.Data), Size: c.Size, Hash: c.Hash}, nil
+}
+
+// base64DecodedSize is the size of the bytes s decodes to when it is valid standard base64 with
+// padding (DecodedLen alone over-counts by the padding). For anything else it is an upper bound.
+func base64DecodedSize(s string) int {
+	n := base64.StdEncoding.DecodedLen(len(s))
+	for i := len(s) - 1; i >= 0 && s[i] == '=' && len(s)-1-i < 2; i-- {
+		n--
+	}
+	return n
+}
+
+// WriteBinary writes a binary file (base64, up to MaxBinaryBytes) atomically, exactly as WriteNote
+// does for text: expectedHash must be the hash of the last ReadBinary/WriteBinary of that file, and
+// an empty hash means "create" (fails if the file exists, and the name must be portable). A file
+// changed since (on disk or by sync) is a conflict, never overwritten (ADR-0074 §5).
+func (v *VaultAPI) WriteBinary(vaultID, relPath, dataBase64, expectedHash string) (WriteResult, error) {
+	if err := v.app.writable(vaultID); err != nil {
+		return WriteResult{}, err
+	}
+	ov, err := v.app.vault(vaultID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	if expectedHash == "" {
+		if err := portableName(relPath); err != nil {
+			return WriteResult{}, err
+		}
+	}
+	// Refuse on the encoded length first: nothing oversized is decoded into memory.
+	if base64DecodedSize(dataBase64) > MaxBinaryBytes {
+		return WriteResult{}, fmt.Errorf("too-large: %s is larger than %d bytes", relPath, MaxBinaryBytes)
+	}
+	data, err := base64.StdEncoding.DecodeString(dataBase64)
+	if err != nil {
+		return WriteResult{}, fmt.Errorf("invalid: %w", err)
+	}
+	if len(data) > MaxBinaryBytes {
+		return WriteResult{}, fmt.Errorf("too-large: %s is %d bytes (limit %d)", relPath, len(data), MaxBinaryBytes)
+	}
+	c, err := ov.FS.WriteFile(relPath, data, expectedHash, expectedHash == "")
+	if err != nil {
+		return WriteResult{}, bindingError(err)
+	}
+	_ = ov.Indexer.Update(context.Background(), []string{c.Path})
+	return WriteResult{Path: c.Path, Hash: c.Hash, Size: c.Size}, nil
 }
 
 // SaveAttachment stores pasted or dropped data (base64) as dir/name, adding a

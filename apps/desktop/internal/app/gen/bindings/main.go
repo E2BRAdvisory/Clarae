@@ -2,7 +2,8 @@
 
 // Command bindings writes packages/workbench/wailsjs, the TypeScript the UI calls the Go core through
 // (`task gen`, ADR-0045 §5, ADR-0051 B-D3): go/<package>/<Service>.{js,d.ts} and go/models.ts, reflected from
-// App.Services, and runtime/, the Wails JavaScript runtime wrapper. The tree is the one `wails generate
+// App.Services and officeapi.Services (bound under go/app too; go/office-services.json lists the latter,
+// ADR-0074 §6), and runtime/, the Wails JavaScript runtime wrapper. The tree is the one `wails generate
 // module` wrote; scripts/gen-core-client.mjs derives web/src/workbench/core.gen.ts from it.
 //
 // Run from apps/desktop: go run ./internal/app/gen/bindings [-root ../..] [-out dir] [-check]
@@ -21,6 +22,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"clarae/apps/desktop/internal/app"
+	"clarae/apps/desktop/internal/officeapi"
 )
 
 // Output is the generated tree, relative to the repository root.
@@ -37,7 +39,7 @@ func main() {
 
 	// Only the types of the services matter: nothing of the application is started.
 	services := app.New(app.Options{Logger: zerolog.Nop(), Version: "gen"}).Services()
-	files, err := Generate(services)
+	files, err := GenerateWith(services, officeapi.Services(officeapi.NewOffice()))
 	if err != nil {
 		log.Fatal(err)
 	}

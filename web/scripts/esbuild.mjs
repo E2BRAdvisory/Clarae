@@ -275,7 +275,8 @@ function serve(port) {
 }
 
 /**
- * Copies the two WebAssembly files of the workbench into dist/core/ under names that carry their hash,
+ * Copies the WebAssembly files of the workbench (the core, sqlite-wasm and the office module of
+ * ADR-0074, the last one optional) into dist/core/ under names that carry their hash,
  * and returns what the page needs to fetch them: URL and Subresource Integrity (sha384 of the bytes the
  * page receives, i.e. after decompression). Production keeps only a gzip copy, which the cloud binary
  * serves as is to browsers that accept it (and decompresses for the rest): the core is 36 MB raw.
@@ -287,6 +288,8 @@ async function prepareCore() {
     dirname(fileURLToPath(import.meta.resolve('@sqlite.org/sqlite-wasm'))),
     'sqlite3.wasm',
   );
+  const officePath =
+    process.env['CLARAE_OFFICE_WASM'] ?? join(root, '../build/wasm/clarae-office.wasm');
   if (!existsSync(corePath)) {
     console.warn(
       `The WebAssembly core is missing (${corePath}): the vault workbench will not run. Build it with: task wasm-core`,
@@ -296,9 +299,17 @@ async function prepareCore() {
   await mkdir(join(dist, 'core'), { recursive: true });
   const sizes = {};
   const assets = {};
+  // The office module (clarae-office.wasm, `task wasm-office`) loads lazily in a worker of its own. A build
+  // without it still runs the workbench; the calls of the office services then fail with a clear error.
+  const office = existsSync(officePath);
+  if (!office)
+    console.warn(
+      `The office module is missing (${officePath}): documents of ADR-0074 cannot be created. Build it with: task wasm-office`,
+    );
   for (const [key, name, file] of [
     ['core', 'clarae-core', corePath],
     ['sqlite', 'sqlite3', sqlitePath],
+    ...(office ? [['office', 'clarae-office', officePath]] : []),
   ]) {
     const bytes = await readFile(file);
     const fileName = `${name}-${sha('sha256', bytes, 'hex').slice(0, 12)}.wasm`;
@@ -317,8 +328,8 @@ async function prepareCore() {
  * A worker is a separate, self-contained bundle (no imports: the page starts it from a blob: URL of
  * the bytes it checked, see bridge.ts and sri.ts). Its URL and its SHA-384 are embedded in the
  * workbench bundle, which the page loads with SRI: `new Worker()` takes no integrity, so the page
- * fetches the script with it. Two workers: the core (Go WebAssembly, sync, vault keys) and the graph
- * layout.
+ * fetches the script with it. Three workers: the core (Go WebAssembly, sync, vault keys), the office
+ * module and the graph layout.
  */
 async function buildWorker(shared, name, entry) {
   const result = await esbuild.build({
@@ -353,7 +364,8 @@ const BUDGET = {
   // The desktop's limit (2000 kB of script) plus what only the web page loads: the OIDC client, the
   // worker bridge and the style sheet (about 370 kB, which the desktop budget does not count).
   workbench: { initialKB: 2500, totalKB: 23000 },
-  wasmGzipKB: { core: 8192, sqlite: 1536 },
+  // The office module (ADR-0074 §6) is a second module with a budget of its own: the core's 8192 is nearly spent.
+  wasmGzipKB: { core: 8192, sqlite: 1536, office: 6144 },
 };
 
 function reach(outputs, from, { dynamic }) {
@@ -405,7 +417,8 @@ function checkBudget(meta, workerMetas, sizes) {
   );
 
   if (sizes) {
-    for (const key of ['core', 'sqlite']) {
+    for (const key of ['core', 'sqlite', 'office']) {
+      if (!sizes[key]) continue;
       const gz = kb(sizes[key].gzip);
       console.log(
         `WebAssembly ${key}: ${kb(sizes[key].raw)} kB raw, ${gz} kB gzip (limit ${BUDGET.wasmGzipKB[key]})`,
@@ -457,6 +470,12 @@ delete shared.splitting;
 const worker = await buildWorker(shared, 'core-worker', join(root, 'src/workbench/worker.ts'));
 // The graph layout worker: hashed name, checked by the page like the core's (verifiedLoaders).
 const layoutWorker = await buildWorker(shared, 'layout.worker', graphWorkerEntry);
+// The office module's worker (ADR-0074 §6): hashed and checked like the core's, started on the first office call.
+const officeWorker = await buildWorker(
+  shared,
+  'office-worker',
+  join(root, 'src/workbench/office-worker.ts'),
+);
 const plugins = base.plugins.map((p) =>
   p === excalidrawFork ? excalidrawForkPlugin({ scriptIntegrity: excalidrawIntegrity }) : p,
 );
@@ -488,6 +507,8 @@ const builds = [
       ...shared.define,
       __CLARAE_WORKER__: JSON.stringify(worker.url),
       __CLARAE_WORKER_INTEGRITY__: JSON.stringify(worker.integrity),
+      __CLARAE_OFFICE_WORKER__: JSON.stringify(officeWorker.url),
+      __CLARAE_OFFICE_WORKER_INTEGRITY__: JSON.stringify(officeWorker.integrity),
     },
   },
 ];
@@ -509,5 +530,5 @@ if (dev) {
   const outputs = {};
   for (const options of builds)
     Object.assign(outputs, (await esbuild.build(options)).metafile.outputs);
-  checkBudget({ outputs }, [worker.metafile, layoutWorker.metafile], sizes);
+  checkBudget({ outputs }, [worker.metafile, layoutWorker.metafile, officeWorker.metafile], sizes);
 }

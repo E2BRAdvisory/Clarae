@@ -129,6 +129,27 @@ export function rescuePath(path: string, at: Date, n = 0): string {
   return `${dir}${name}${n ? ` ${n}` : ''}${ext}`;
 }
 
+/** Like writeRescueCopy for a binary file (`dataBase64` is its content). */
+export async function writeRescueCopyBinary(
+  vaultId: string,
+  path: string,
+  dataBase64: string,
+): Promise<string> {
+  const at = new Date();
+  let last: unknown = null;
+  for (let n = 0; n < 20; n++) {
+    const copy = rescuePath(path, at, n);
+    try {
+      await api.vault.writeBinary(vaultId, copy, dataBase64, '');
+      return copy;
+    } catch (e) {
+      last = e;
+      if (errorCode(e) !== 'exists') break;
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
+}
+
 /** Writes `text` to a new copy next to `path` (never over an existing file); resolves its path. */
 export async function writeRescueCopy(
   vaultId: string,

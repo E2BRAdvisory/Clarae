@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -70,6 +71,17 @@ func TestDispatcherMatchesTheGeneratedBindings(t *testing.T) {
 			declared[service] = append(declared[service], string(m[1]))
 		}
 		sort.Strings(declared[service])
+	}
+	// The services of the office module are bound under go/app too, but they live in
+	// clarae-office.wasm: internal/officeapi checks that the two modules together are the bindings.
+	if raw, err := os.ReadFile(filepath.Join(dir, "..", "office-services.json")); err == nil {
+		var office []string
+		if err := json.Unmarshal(raw, &office); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range office {
+			delete(declared, name)
+		}
 	}
 	if !reflect.DeepEqual(declared, exposed) {
 		for service, want := range declared {

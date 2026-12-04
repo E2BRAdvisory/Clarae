@@ -14,7 +14,7 @@ import type { LinkSpec } from '../editor/types';
 import type { LivePreviewContext } from '../editor/context';
 import { useNoteDocument } from '../editor/useNoteDocument';
 import { renderEmbedInto } from '../embeds/hydrate';
-import { classify, displayPath } from '../embeds/media';
+import { classify, displayPath, openTarget, useGatedKindsKey } from '../embeds/media';
 import { renderMath, renderMermaid } from '../embeds/typeset';
 import { renderQueryInto } from '../query/env';
 import { attachmentDir } from '../settings/locations';
@@ -45,6 +45,16 @@ const GraphView = lazyView(async () => ({
 const CanvasView = lazyView(async () => ({
   default: (await import('../canvas/CanvasView')).CanvasView,
 }));
+
+// The office documents (ADR-0074): one lazy chunk per editor.
+const OfficeViews = {
+  sheet: lazyView(async () => ({ default: (await import('../sheet/SheetView')).SheetView })),
+  textdoc: lazyView(async () => ({
+    default: (await import('../textdoc/TextDocView')).TextDocView,
+  })),
+  deck: lazyView(async () => ({ default: (await import('../deck/DeckView')).DeckView })),
+  cad: lazyView(async () => ({ default: (await import('../cad/CadView')).CadView })),
+};
 
 const MODES: NoteMode[] = ['live', 'source', 'reading'];
 
@@ -155,6 +165,9 @@ interface Props {
 
 export function NoteView({ vaultId, pane, tab, visible }: Props) {
   const { t } = useTranslation();
+  // A restored tab of a spreadsheet, document, deck or drawing switches to its view when the profile
+  // that turns the flag on arrives after the first render (ADR-0074 §1).
+  useGatedKindsKey();
   if (isGraphPath(tab.path))
     return (
       <Suspense fallback={<div className="note-loading muted">{t('graph.loading')}</div>}>
@@ -172,6 +185,16 @@ export function NoteView({ vaultId, pane, tab, visible }: Props) {
   if (kind === 'base') return <BaseView key={tab.path} vaultId={vaultId} path={tab.path} />;
   if (kind === 'webapp')
     return <BrowserView key={tab.path} vaultId={vaultId} pane={pane} tab={tab} />;
+  if (kind === 'sheet' || kind === 'textdoc' || kind === 'deck' || kind === 'cad') {
+    // With the flag off (a tab restored from a workspace) the file is one the app does not show.
+    if (openTarget(tab.path) !== 'in-app') return <ExternalFileView path={tab.path} />;
+    const OfficeView = OfficeViews[kind];
+    return (
+      <Suspense fallback={<div className="note-loading muted">{t('office.loading')}</div>}>
+        <OfficeView key={tab.path} vaultId={vaultId} path={tab.path} />
+      </Suspense>
+    );
+  }
   if (kind === 'other') return <ExternalFileView path={tab.path} />;
   if (kind !== 'note' && kind !== 'presentation')
     return <AttachmentView vaultId={vaultId} path={tab.path} />;

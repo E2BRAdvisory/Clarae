@@ -13,7 +13,7 @@ import type {
 } from './protocol';
 import type { EventName } from '@clarae/workbench/events';
 import { downloadBlob } from '../shared/download';
-import type { BindingHooks } from './core.gen';
+import { BINDINGS, OFFICE_SERVICES, type BindingHooks } from './core.gen';
 
 export interface CoreOptions {
   assets: CoreAssets;
@@ -453,16 +453,26 @@ export function saveDownload(name: string, bytes: ArrayBuffer): void {
 
 type AnyHook = (args: unknown[], result: unknown) => void;
 
+/** What installWailsGlobals needs of the office module (office.ts: OfficeHandle). */
+export interface OfficeCaller {
+  call<T = unknown>(service: string, method: string, ...args: unknown[]): Promise<T>;
+}
+
 /**
  * Installs what the generated Wails modules (wailsjs/go/app/*, wailsjs/runtime) call: `window.go.app`
  * with one function per method the core reports, and the parts of `window.runtime` the UI uses.
  * `hooks` observe the UI's calls (read at each call, so the host may add one later): a hook runs
  * with the arguments and the result once the binding answered.
+ *
+ * The services of OFFICE_SERVICES (ADR-0074 §6) are not the core's: their methods come from the generated
+ * BINDINGS (the module is not running yet, and may never be) and their calls go to `office`, which
+ * starts the second WebAssembly module on the first one. Without `office` they reject.
  */
 export function installWailsGlobals(
   core: CoreHandle,
   target: Window = window,
   hooks: BindingHooks = {},
+  office?: OfficeCaller,
 ): void {
   const observers = hooks as Partial<Record<string, Partial<Record<string, AnyHook>>>>;
   const app: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>> = {};
@@ -471,6 +481,16 @@ export function installWailsGlobals(
     for (const method of names)
       app[service][method] = async (...args) => {
         const result = await core.call(service, method, ...args);
+        observers[service]?.[method]?.(args, result);
+        return result;
+      };
+  }
+  for (const service of OFFICE_SERVICES) {
+    app[service] = {};
+    for (const method of BINDINGS[service])
+      app[service][method] = async (...args) => {
+        if (!office) throw new Error('this host has no office module');
+        const result = await office.call(service, method, ...args);
         observers[service]?.[method]?.(args, result);
         return result;
       };

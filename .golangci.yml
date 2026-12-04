@@ -121,6 +121,17 @@ linters:
           deny:
             - pkg: 'clarae/services/cloud/internal/sync/syncdb'
               desc: 'tables of the sync module: call the functions it exports (ADR-0033)'
+        # The desktop core (internal/app) is linked into clarae-core.wasm, which has no room for the
+        # document engines: they go in clarae-office.wasm, behind internal/officeapi (ADR-0074 §6).
+        # officeapi_test.go (TestAppDoesNotImportTheOfficeModule) checks the whole dependency tree.
+        core-no-office:
+          files:
+            - '**/apps/desktop/internal/app/*.go'
+          deny:
+            - pkg: 'clarae/apps/desktop/internal/office'
+              desc: 'the document engines are not part of clarae-core.wasm (ADR-0074 §6)'
+            - pkg: 'clarae/apps/desktop/internal/officeapi'
+              desc: 'the office services are registered by the desktop and by clarae-office, not by internal/app (ADR-0074 §6)'
         users-db:
           files:
             - '**/services/cloud/**'

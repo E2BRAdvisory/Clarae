@@ -4,10 +4,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -16,6 +18,7 @@ import (
 
 	"clarae/apps/desktop/internal/app"
 	"clarae/apps/desktop/internal/app/gen/bindings/fixture"
+	"clarae/apps/desktop/internal/officeapi"
 )
 
 // goldenModule is the module path as the golden holds it (testdata/regen-golden.sh), in the form a generic type
@@ -218,5 +221,45 @@ func TestWriteSyncsTheOwnedTrees(t *testing.T) {
 	}
 	if wrote, err := write(dir, files); err != nil || wrote != 0 {
 		t.Errorf("a second write wrote %d files, %v", wrote, err)
+	}
+}
+
+// The services of the office module live in another Go package but the frontend sees one API:
+// they are bound under go/app, their classes keep their own namespace, and a list names them for the
+// web host (ADR-0074 §6).
+func TestOfficeServicesAreBoundUnderApp(t *testing.T) {
+	files, err := GenerateWith(newServices(), officeapi.Services(officeapi.NewOffice()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, dts := files["go/app/OfficeAPI.js"], files["go/app/OfficeAPI.d.ts"]
+	if js == nil || dts == nil {
+		t.Fatal("OfficeAPI is not bound under go/app")
+	}
+	if !strings.Contains(string(js), "window['go']['app']['OfficeAPI']['Blank']") {
+		t.Errorf("the call does not go through window.go.app.OfficeAPI:\n%s", js)
+	}
+	if !strings.Contains(string(dts), "officeapi.BlankDocument") {
+		t.Errorf("the result is not the class of its own package:\n%s", dts)
+	}
+	if !strings.Contains(string(files["go/models.ts"]), "export namespace officeapi") {
+		t.Error("go/models.ts has no officeapi namespace")
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "go/officeapi/") {
+			t.Errorf("%s: the office services must not get a tree of their own", name)
+		}
+	}
+	var listed []string
+	if err := json.Unmarshal(files[OfficeServicesFile], &listed); err != nil || !slices.Equal(listed, officeapi.ServiceNames()) {
+		t.Errorf("%s = %q, want %v (%v)", OfficeServicesFile, files[OfficeServicesFile], officeapi.ServiceNames(), err)
+	}
+	// Without the office module the tree is the one of Generate: nothing of it leaks in.
+	plain, err := Generate(newServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain["go/app/OfficeAPI.js"] != nil || plain[OfficeServicesFile] != nil {
+		t.Error("Generate must not bind the office services")
 	}
 }

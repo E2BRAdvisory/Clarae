@@ -23,6 +23,10 @@ export const NODE_KINDS: readonly NodeKind[] = [
   'ghost',
 ];
 
+/** The office documents (ADR-0074) are still attachments for the graph: the legend has no entry for them. */
+const legendKind = (k: EmbedKind): EmbedKind =>
+  k === 'sheet' || k === 'textdoc' || k === 'deck' || k === 'cad' ? 'other' : k;
+
 export function nodeKind(nd: Pick<GraphNode, 'kind' | 'path'>): NodeKind {
   switch (nd.kind) {
     case 'tag':
@@ -33,7 +37,7 @@ export function nodeKind(nd: Pick<GraphNode, 'kind' | 'path'>): NodeKind {
       return nd.kind;
     default:
       // A note is a .md or a .marp, an attachment whatever its extension says.
-      return nd.path ? classify(nd.path) : 'note';
+      return nd.path ? legendKind(classify(nd.path)) : 'note';
   }
 }
 

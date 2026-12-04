@@ -72,10 +72,13 @@ build() {
   log "Building the WebAssembly core"
   (cd "$ROOT/apps/desktop" && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w -X main.Version=e2e" \
     -o "$out/clarae-core.wasm" ./cmd/clarae-core) || die "core build failed"
+  log "Building the WebAssembly office module (ADR-0074)"
+  (cd "$ROOT/apps/desktop" && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" \
+    -o "$out/clarae-office.wasm" ./cmd/clarae-office) || die "office module build failed"
   [ -d "$ROOT/packages/workbench/wailsjs/go" ] || run_quiet "wailsjs" task -d "$ROOT" wailsjs
   log "Building the web UI (production bundle, core embedded)"
   rm -rf "$out/web"
-  (cd "$ROOT/web" && CLARAE_VERSION=e2e CLARAE_CORE_WASM="$out/clarae-core.wasm" \
+  (cd "$ROOT/web" && CLARAE_VERSION=e2e CLARAE_CORE_WASM="$out/clarae-core.wasm" CLARAE_OFFICE_WASM="$out/clarae-office.wasm" \
     CLARAE_DIST="$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$out/web" "$ROOT/web")" \
     node scripts/esbuild.mjs build) >"$LOGS/web-build.log" 2>&1 || {
     # The bundle budget (ADR-0020) is enforced by the web build itself; the suite still runs.

@@ -30,6 +30,14 @@ function kindLabel(path: string): string {
       return 'status.kindPresentation';
     case 'webapp':
       return 'status.kindWebapp';
+    case 'sheet':
+      return 'status.kindSheet';
+    case 'textdoc':
+      return 'status.kindTextdoc';
+    case 'deck':
+      return 'status.kindDeck';
+    case 'cad':
+      return 'status.kindCad';
     default:
       return 'status.kindFile';
   }

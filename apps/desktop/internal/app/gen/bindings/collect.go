@@ -31,13 +31,28 @@ type bindings struct {
 }
 
 // collect reflects over services, which must all be pointers to structs (what App.Services returns).
-func collect(services []any) (*bindings, error) {
+// servicePackage is the package every service is bound under: window.go.app.<Service>, what the
+// frontend and the web host's core client expect. The services of the office module live in
+// internal/officeapi but are bound under it too (see collectAs).
+const servicePackage = "app"
+
+// collectAs is collect for the services of two Go packages that the frontend sees as one: the
+// services of internal/app keep their package ("app"), and those of office, which live in another
+// package so that clarae-core.wasm does not link them (ADR-0074 §6), are bound under servicePackage
+// as well. Only the service's place in the tree changes: the classes of its parameters and results
+// keep the namespace of their Go package in go/models.ts.
+func collectAs(services, office []any) (*bindings, error) {
 	b := &bindings{
 		methods: map[string]map[string]map[string]*method{},
 		structs: map[string]map[string]any{},
 	}
 	for _, s := range services {
-		if err := b.add(s); err != nil {
+		if err := b.add(s, ""); err != nil {
+			return nil, fmt.Errorf("cannot bind value to app: %w", err)
+		}
+	}
+	for _, s := range office {
+		if err := b.add(s, servicePackage); err != nil {
 			return nil, fmt.Errorf("cannot bind value to app: %w", err)
 		}
 	}
@@ -53,7 +68,9 @@ func normalizeStructName(name string) string {
 	return strings.NewReplacer(",", "-", "*", "", "]", "__", "[", "__").Replace(name)
 }
 
-func (b *bindings) add(service any) error {
+// add reflects over one service. bindAs, when not empty, is the package the service is bound
+// under instead of its own.
+func (b *bindings) add(service any, bindAs string) error {
 	if !isStructPtr(service) {
 		return fmt.Errorf("%T is not a pointer to a struct", service)
 	}
@@ -62,6 +79,9 @@ func (b *bindings) add(service any) error {
 	structName := structType.Elem().Name()
 	structNameNormalized := normalizeStructName(structName)
 	pkgPath := strings.TrimSuffix(structType.Elem().String(), fmt.Sprintf(".%s", structName))
+	if bindAs != "" {
+		pkgPath = bindAs
+	}
 
 	for i := 0; i < structType.NumMethod(); i++ {
 		methodType := structType.Method(i).Type

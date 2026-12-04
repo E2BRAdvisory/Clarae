@@ -144,7 +144,7 @@ test('presenting full screen: keys move through the slides and Escape ends it', 
 test('a new presentation starts from the Marp template', async ({ page }) => {
   await openVault(page, { 'Readme.md': '# Readme\n' });
   await page.keyboard.press('ControlOrMeta+p');
-  await page.keyboard.type('New presentation');
+  await page.keyboard.type('New Marp presentation');
   await page.keyboard.press('Enter');
   await openSlidesTab(page);
   await expect(page.getByTestId('marp-card')).toHaveCount(2);
