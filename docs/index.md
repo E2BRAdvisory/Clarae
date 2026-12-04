@@ -39,6 +39,7 @@ Indice della guida: [user-guide/README.md](user-guide/README.md).
 - [Ricerca](user-guide/ricerca.md): ricerca full-text e operatori.
 - [Lavagne, disegni, basi e grafo](user-guide/canvas-disegni-bases-grafo.md): file `.canvas`, disegni Excalidraw, `.base`, grafo 2D e 3D.
 - [Presentazioni](user-guide/presentazioni.md): presentare una nota Markdown o slide curate.
+- [Documenti d'ufficio](user-guide/documenti-ufficio.md): fogli di calcolo (`.xlsx`), documenti (`.docx`), presentazioni (`.pptx`) e disegni tecnici (`.dxf`).
 - [Applicazioni](user-guide/applicazioni.md): pagine web registrate nel vault e aperte in una scheda.
 - [Terminale](user-guide/terminale.md): il terminale integrato del client desktop.
 - [Sincronizzazione e cloud](user-guide/sync-cloud.md): collegare il cloud e sincronizzare i vault.

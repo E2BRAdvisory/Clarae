@@ -1,0 +1,42 @@
+# Corpus della suite documenti (M36)
+
+File di prova dei quattro formati della suite documenti ([ADR-0074](../../../docs/adr/0074-suite-documenti.md)…[ADR-0078](../../../docs/adr/0078-disegno-tecnico-dxf.md)): fogli di calcolo, documenti, presentazioni e disegni tecnici. Li usa il test di round-trip dei motori Go, `apps/desktop/internal/office/corpus`, eseguito nativo e sul core WebAssembly.
+
+## Origine e licenza
+
+**Nessun file è stato scritto da Microsoft Office né da un CAD.** Il 2026-12-04 si è provato a generare `.xlsx`, `.docx` e `.pptx` con Excel, Word e PowerPoint installati sulla macchina di sviluppo, tramite AppleScript: l'automazione è rimasta in attesa del consenso di macOS (permesso Automazione) e non è stata insistita. I file sono quindi **sintetici**: li scrive a mano `gen/` (solo libreria standard di Go), con la struttura dei pacchetti che Office produce (nomi delle parti, relazioni, namespace, valori in cache, `calcChain`, tema, stili, numerazioni), ma non sono la loro uscita reale. Il corpus di file reali resta da raccogliere (sezione «Da fare a mano»).
+
+Tutti i file e il generatore sono contenuti originali del progetto, sotto la licenza MIT del repository (`LICENSE`). Non c'è contenuto di terzi: le immagini PNG sono gradienti calcolati dal generatore. I file sono deterministici (date, ordine delle parti e compressione fissi): rilanciare il generatore non cambia i byte, salvo modifiche al generatore stesso.
+
+| File                   | Cosa contiene                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sample.xlsx`          | Tre fogli (`Vendite`, `Riepilogo`, `Dati`). Formule con valore in cache (`SUM`, `IF`, `VLOOKUP`, `AVERAGE`, `MAX`, `UPPER`, nome definito `Totale`, riferimenti tra fogli), formula condivisa (50 righe), formula di matrice, errore `#DIV/0!`, booleano, stringa inline e condivise con accenti ed euro, formati numerici (valuta, data, percentuale), stili (grassetto, riempimento, bordi, allineamento), celle unite, riquadri bloccati, larghezze di colonna, formattazione condizionale, convalida dei dati, area di stampa, tabella (`table1.xml`), grafico a colonne (`drawing1.xml`, `chart1.xml`), `calcChain.xml` |
+| `sample.docx`          | Titolo, due livelli di titoli, run con grassetto, corsivo, sottolineato, colore, barrato, apice, link esterno, segnalibro, testo giustificato, ideogrammi; elenco puntato (con livello annidato) e numerato; tabella con riga di intestazione ripetuta, ombreggiatura e cella unita (`gridSpan`); immagine PNG in linea; nota a piè di pagina; tabulazione e a capo forzato; intestazione e piè di pagina con campo `PAGE`; stili, numerazione, impostazioni, tema                                                                                                                                                           |
+| `sample.pptx`          | Tre slide su due layout (titolo; titolo e contenuto) e un master, 16:9; segnaposto con elenco a due livelli, rettangolo arrotondato con riempimento e contorno, ovale, connettore con punta, gruppo con una casella ruotata, immagine PNG, tabella 3x3, link esterno, transizione; note per due slide con il master delle note                                                                                                                                                                                                                                                                                               |
+| `sample-r2018.dxf`     | DXF ASCII AC1032 (R2018) con `CRLF` come lo scrive AutoCAD: intestazione, `CLASSES`, tabelle `VPORT`, `LTYPE` (`DASHED`, `CENTER`), `LAYER` (sei), `STYLE`, `APPID`, `DIMSTYLE`, `BLOCK_RECORD`; blocchi `DOOR` (con `ATTDEF`) e `*D1` (blocco anonimo di una quota); entità `LWPOLYLINE`, `LINE` (colore vero e tipo di linea), `INSERT` con `ATTRIB` e a matrice, `CIRCLE`, `ARC`, `ELLIPSE`, `SPLINE`, `POINT`, `TEXT`, `MTEXT` con codici di formato, `DIMENSION` allineata, due `HATCH` (solido e `ANSI31`); `OBJECTS` con dizionari e `LAYOUT`                                                                         |
+| `sample-r12.dxf`       | DXF AC1009 (R12) con `LF`, senza handle: tabelle, blocco `VITE` con `ATTDEF`, `LINE`, `CIRCLE`, `ARC`, `TEXT`, `POLYLINE` con `VERTEX` e `SEQEND`, `INSERT` con `ATTRIB`, `SOLID`. Il motore lo apre in sola lettura (`legacy`: attributi che non sa convertire)                                                                                                                                                                                                                                                                                                                                                             |
+| `sample-r12-plain.dxf` | Lo stesso senza attributi (né `ATTDEF` né `ATTRIB`): si apre in modifica e si scrive come AC1032                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+
+## Generatore
+
+```sh
+go run shared/conformance/office/gen/main.go shared/conformance/office/gen/xlsx.go \
+  shared/conformance/office/gen/docx.go shared/conformance/office/gen/pptx.go \
+  shared/conformance/office/gen/dxf.go shared/conformance/office
+```
+
+I cinque file di `gen/` hanno il tag `//go:build ignore` e vanno passati insieme a `go run`. Cambiare un file del corpus vuol dire cambiare il generatore e rigenerare; il test di round-trip lo rilegge da qui.
+
+## Cosa verifica il test
+
+`apps/desktop/internal/office/corpus/roundtrip_test.go`, per ogni formato:
+
+- **Senza modifiche:** apri, salva, riapri. Il file salvato è identico byte per byte all'originale (è la garanzia del passthrough OPC e del DXF intatto) e il modello riletto coincide con quello iniziale.
+- **Una modifica minima:** una cella (XLSX), il testo di un titolo (DOCX), il titolo di una slide (PPTX), una linea aggiunta (DXF). Cambiano solo le parti attese (per XLSX anche catena di calcolo e stringhe condivise); tutte le altre (stili, tema, grafico, tabella, immagini, note, master, layout, intestazione, piè di pagina) restano identiche byte per byte; la modifica c'è dopo la riapertura; un secondo salvataggio senza modifiche è stabile.
+- **R12 con attributi:** resta protetto (sola lettura, nessuna scrittura accettata).
+- **Testo per l'indice:** `officetext.Extract` restituisce il testo atteso (fogli, stringhe, risultati testuali di formule, corpo, note, intestazioni, slide, note, `TEXT`, `MTEXT` senza codici di formato, `ATTRIB`).
+
+## Da fare a mano
+
+- Raccogliere file **reali** (Excel, Word, PowerPoint, LibreOffice, AutoCAD, DraftSight, QCAD) e aggiungerli qui con l'origine e la licenza di ciascuno; fino ad allora il corpus non prova la compatibilità con quello che le applicazioni scrivono davvero.
+- Aprire in Excel, Word e PowerPoint i file **salvati dai motori** e verificare che non compaia il messaggio di riparazione; aprire il DXF salvato in AutoCAD o in un visualizzatore.

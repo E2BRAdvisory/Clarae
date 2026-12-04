@@ -14,6 +14,7 @@ shared/conformance/
 ├── crypto/          # vectors.json                        — da M2 (§3.8.7)
 ├── passphrase/      # policy.json: politica della passphrase (§3.8.2), core Go e strength.ts
 ├── links/           # resolve.json: risoluzione dei link, core Go (links) e mock dei binding del workbench
+├── office/          # corpus della suite documenti (xlsx, docx, pptx, dxf) e il suo generatore: vedi office/README.md
 └── ts/              # pacchetto @clarae/conformance: tipi e loader per i test TS
 ```
 

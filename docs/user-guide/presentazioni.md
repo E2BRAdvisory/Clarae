@@ -2,6 +2,8 @@
 
 Ci sono due modi di presentare. Ogni nota Markdown può diventare una presentazione, senza un formato a parte: la nota resta un normale file `.md` leggibile anche da altri editor (le prime tre sezioni). Per slide curate nell'aspetto esistono poi i file `.marp`, presentazioni Marp con editor, scheda Slideshow, presentazione a tutto schermo ed export in HTML, PDF e PowerPoint (sezione [Presentazioni Marp](#presentazioni-marp-marp)).
 
+> Le presentazioni `.pptx`, con un editor visuale di forme e miniature, sono un'altra funzione: si descrivono in [Documenti d'ufficio](documenti-ufficio.md#presentazione-pptx). Non vanno confuse con i file `.marp`.
+
 ## Dividere in slide
 
 Una slide finisce dove c'è una riga con tre trattini (`---`) **preceduta da una riga vuota**. Il comando _Inserisci separatore_ (o l'icona nelle azioni rapide) la scrive per voi.
@@ -64,7 +66,7 @@ Un valore non valido viene ignorato e vale il predefinito. Con il movimento rido
 
 ## Presentazioni Marp (`.marp`)
 
-Una presentazione Marp è un file `.marp` nel vault: testo Markdown con il frontmatter `marp: true`, in cui le slide sono divise da `---`. Il comando _Nuova presentazione_ (palette comandi) ne crea una con due slide. Per la sync è Markdown: unione a 3 vie, ricerca e link. Si usano i temi integrati di Marp (Predefinito, Gaia, Uncover), senza CSS proprio, e nessuna risorsa arriva dalla rete. L'amministratore può spegnere la funzione dal Config Profile (`features.presentations`).
+Una presentazione Marp è un file `.marp` nel vault: testo Markdown con il frontmatter `marp: true`, in cui le slide sono divise da `---`. Il comando _Nuova presentazione Marp_ (palette comandi) ne crea una con due slide. Per la sync è Markdown: unione a 3 vie, ricerca e link. Si usano i temi integrati di Marp (Predefinito, Gaia, Uncover), senza CSS proprio, e nessuna risorsa arriva dalla rete. L'amministratore può spegnere la funzione dal Config Profile (`features.presentations`).
 
 ### L'editor
 
