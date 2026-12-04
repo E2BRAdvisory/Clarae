@@ -1,0 +1,223 @@
+/* The document editor (ADR-0076): sheets of paper on a desk. Interface colours are tokens; the
+   paper uses the same ones, so a dark theme gives a dark sheet. */
+.td-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.td-toolbar select {
+  height: 26px;
+  font-size: 12px;
+  max-width: 160px;
+}
+.td-toolbar .tb-btn[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.td-toolbar .tb-btn:disabled {
+  opacity: 0.4;
+}
+.td-color-input {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.td-zoom {
+  margin-left: auto;
+}
+.td-toolbar .td-zoom {
+  gap: 6px;
+  font-size: 12px;
+}
+.td-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-secondary);
+  padding: 24px 16px;
+}
+.td-scroll > .td-zoom {
+  width: max-content;
+  margin: 0 auto;
+}
+.td-paper {
+  box-sizing: border-box;
+  width: var(--td-page-w);
+  min-height: var(--td-page-h);
+  padding: var(--td-mt) var(--td-mr) var(--td-mb) var(--td-ml);
+  background-color: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  /* a guide at the end of each sheet: the real pagination is the office suite's */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--td-page-h) - 2px),
+    var(--border) calc(var(--td-page-h) - 2px),
+    var(--border) var(--td-page-h)
+  );
+  font-family: var(--font-ui);
+  font-size: 11pt;
+  line-height: 1.4;
+}
+.td-paper .ProseMirror {
+  outline: none;
+  min-height: 1em;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  position: relative;
+}
+.td-paper p,
+.td-paper h1,
+.td-paper h2,
+.td-paper h3,
+.td-paper h4,
+.td-paper h5,
+.td-paper h6 {
+  margin: 0 0 0.6em;
+}
+.td-paper h1 {
+  font-size: 20pt;
+}
+.td-paper h2 {
+  font-size: 16pt;
+}
+.td-paper h3 {
+  font-size: 14pt;
+}
+.td-paper h4,
+.td-paper h5,
+.td-paper h6 {
+  font-size: 12pt;
+}
+.td-paper .td-align-center {
+  text-align: center;
+}
+.td-paper .td-align-right {
+  text-align: right;
+}
+.td-paper .td-align-justify {
+  text-align: justify;
+}
+.td-paper ul,
+.td-paper ol {
+  margin: 0 0 0.6em;
+  padding-left: 2em;
+}
+.td-paper li > p {
+  margin-bottom: 0.2em;
+}
+.td-paper .td-list-lower-alpha {
+  list-style-type: lower-alpha;
+}
+.td-paper .td-list-upper-alpha {
+  list-style-type: upper-alpha;
+}
+.td-paper .td-list-lower-roman {
+  list-style-type: lower-roman;
+}
+.td-paper .td-list-upper-roman {
+  list-style-type: upper-roman;
+}
+.td-paper a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  cursor: text;
+}
+.td-paper table {
+  border-collapse: collapse;
+  margin: 0 0 0.6em;
+  min-width: 50%;
+}
+.td-paper td {
+  border: 1px solid var(--border);
+  padding: 4px 6px;
+  vertical-align: top;
+  position: relative;
+  min-width: 2em;
+}
+.td-paper td > p:last-child {
+  margin-bottom: 0;
+}
+.td-paper .selectedCell {
+  background: var(--bg-active);
+}
+.td-paper .td-image {
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.td-paper .td-image-missing {
+  min-width: 24px;
+  min-height: 24px;
+  border: 1px dashed var(--border);
+}
+.td-paper .td-ins {
+  color: var(--success);
+  text-decoration: underline;
+}
+.td-paper .td-del {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+.td-paper .td-tab {
+  display: inline-block;
+  width: 2em;
+}
+.td-paper .td-pagebreak {
+  display: block;
+  margin: 0.5em 0;
+  border-top: 1px dashed var(--text-faint);
+  color: var(--text-faint);
+  font-size: 9pt;
+  text-align: center;
+  user-select: none;
+}
+.td-paper .td-pagebreak::before {
+  content: attr(data-label);
+}
+.td-paper .td-opaque {
+  color: var(--text-muted);
+}
+.td-paper .td-opaque:empty {
+  display: inline-block;
+  width: 0;
+}
+.td-paper .td-opaque-block {
+  margin: 0 0 0.6em;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  color: var(--text-muted);
+  user-select: none;
+}
+.td-paper .ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}
+.td-paper .ProseMirror-gapcursor {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+}
+.td-paper .ProseMirror-gapcursor::after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--text);
+  animation: td-blink 1.1s steps(2, start) infinite;
+}
+.td-paper .ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+.td-paper .prosemirror-dropcursor-block,
+.td-paper .prosemirror-dropcursor-inline {
+  background: var(--accent);
+}
+@keyframes td-blink {
+  to {
+    visibility: hidden;
+  }
+}
