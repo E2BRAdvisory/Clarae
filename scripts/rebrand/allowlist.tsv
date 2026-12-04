@@ -100,7 +100,6 @@ fixture	shared/conformance/merge/**/*.excalidraw	*	drawings as 1.x wrote them (k
 fixture	shared/conformance/merge/excalidraw-memobrain-settings-key/**	*	fixture of the top-level settings key of 1.x drawings
 
 # Records: they say what was true when they were written.
-history	Specifications.md	*	the specification is updated by its owner from ADR-0052
 history	CHANGELOG.md	*	release notes up to 1.4.0, and the notes of the rename
 history	docs/adr/**	*	decision records 0001-0051 and the record of the rename (0052)
 history	docs/qa/m*-*.md	*	QA records of past milestones

@@ -49,6 +49,7 @@ func TestEveryFlagHasADefault(t *testing.T) {
 	// web_viewer (the applications, ADR-0056) is on by default since 1.7.2 (ADR-0060): a profile turns it off.
 	// ai and collab (ADR-0050) are functions not offered yet that the code already reads: a flag the
 	// schema did not declare would be on, so both must stay declared and off.
+	// sheets, documents, decks and cad (ADR-0074) are on by default since 2.3.0, the release that ships the editors.
 	off := []string{features.AudioRecorder, features.Chat, features.Ai, features.Collab}
 	for _, k := range features.Known {
 		want := true

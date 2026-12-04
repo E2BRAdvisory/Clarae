@@ -134,3 +134,81 @@ describe('ribbon terminal', () => {
     expect(button()).toBeEnabled();
   });
 });
+
+describe('ribbon office documents (ADR-0074)', () => {
+  const NEW = ['New spreadsheet', 'New document', 'New slide deck', 'New technical drawing'];
+  const has = (name: string): boolean => screen.queryByRole('button', { name }) !== null;
+
+  it('offers the four "new" buttons only with their flags on', () => {
+    act(() =>
+      useManaged.setState({
+        features: { sheets: false, documents: false, decks: false, cad: false },
+      }),
+    );
+    render(<Ribbon />);
+    for (const n of NEW) expect(has(n)).toBe(false);
+    act(() =>
+      useManaged.setState({ features: { sheets: true, documents: true, decks: true, cad: true } }),
+    );
+    for (const n of NEW) expect(screen.getByRole('button', { name: n })).toBeEnabled();
+    act(() =>
+      useManaged.setState({
+        features: { ...{ sheets: false, documents: false, decks: false, cad: false }, decks: true },
+      }),
+    );
+    expect(has('New slide deck')).toBe(true);
+    expect(has('New spreadsheet')).toBe(false);
+    act(() => useManaged.setState({ features: {} }));
+  });
+
+  it('gives the slide deck a different icon from the Marp presentation', () => {
+    act(() => useManaged.setState({ features: { decks: true } }));
+    render(<Ribbon />);
+    const d = (name: string) =>
+      screen.getByRole('button', { name }).querySelector('path')?.getAttribute('d');
+    expect(d('New slide deck')).toBeTruthy();
+    expect(d('New slide deck')).not.toBe(d('New Marp presentation'));
+    act(() => useManaged.setState({ features: {} }));
+  });
+
+  it('shows the exports of each kind, disabled until its view is mounted', () => {
+    act(() =>
+      useManaged.setState({ features: { sheets: true, documents: true, decks: true, cad: true } }),
+    );
+    render(<Ribbon />);
+    const exports: [string, number][] = [
+      ['a.xlsx', 2],
+      ['a.docx', 2],
+      ['a.pptx', 1],
+      ['a.dxf', 2],
+    ];
+    for (const [path, n] of exports) {
+      open(path);
+      const l = labels();
+      expect(l).toHaveLength(n);
+      for (const b of l) expect(screen.getByRole('button', { name: b })).toBeDisabled();
+    }
+    act(() => useManaged.setState({ features: {} }));
+  });
+
+  it('enables the exports once the view registers, and not for another file', async () => {
+    const { registerExporter } = await import('../office/exporters');
+    act(() => useManaged.setState({ features: { sheets: true } }));
+    render(<Ribbon />);
+    open('a.xlsx');
+    let off = () => {};
+    act(() => {
+      off = registerExporter({
+        kind: 'sheet',
+        path: 'a.xlsx',
+        actions: ['csv', 'pdf'],
+        run: () => Promise.resolve(),
+      });
+    });
+    expect(screen.getByRole('button', { name: 'Export the sheet to CSV' })).toBeEnabled();
+    open('b.xlsx');
+    expect(screen.getByRole('button', { name: 'Export the sheet to CSV' })).toBeDisabled();
+    act(() => off());
+    act(() => useManaged.setState({ features: {} }));
+  });
+});

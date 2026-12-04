@@ -17,7 +17,7 @@ beforeEach(async () => {
   initI18n('en');
   installWailsMock();
   useSettings.getState().reset();
-  useManaged.setState({ features: {} });
+  useManaged.setState({ features: { sheets: false, documents: false, decks: false, cad: false } });
   useSync.setState({ info: {} });
   vault = await api.vault.open('/vaults/Empty');
   useAppStore.getState().setVault(vault);
@@ -54,7 +54,7 @@ describe('a pane with nothing open', () => {
     act(() => useManaged.setState({ features: { canvas: false, presentations: false } }));
     render(<EmptyPane paneId={paneId()} />);
     expect(screen.queryByRole('button', { name: /New canvas/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /New presentation/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /New Marp presentation/ })).toBeNull();
     expect(screen.getByRole('button', { name: /New drawing/ })).toBeEnabled();
   });
 
@@ -100,5 +100,26 @@ describe('a pane with nothing open and applications', () => {
     act(() => useManaged.setState({ features: { web_viewer: false } }));
     render(<EmptyPane paneId={paneId()} />);
     expect(screen.queryByRole('button', { name: /New application/ })).toBeNull();
+  });
+});
+
+describe('office documents in an empty pane', () => {
+  it('offers the four new documents with the default profile, no override', () => {
+    act(() => useManaged.setState({ features: {} }));
+    render(<EmptyPane paneId={paneId()} />);
+    for (const n of [/New spreadsheet/, /New document/, /New slide deck/, /New technical drawing/])
+      expect(screen.getByRole('button', { name: n })).toBeEnabled();
+  });
+
+  it('offers the four new documents only with their flags on', () => {
+    const NEW = [/New spreadsheet/, /New document/, /New slide deck/, /New technical drawing/];
+    const { unmount } = render(<EmptyPane paneId={paneId()} />);
+    for (const n of NEW) expect(screen.queryByRole('button', { name: n })).toBeNull();
+    unmount();
+    act(() =>
+      useManaged.setState({ features: { sheets: true, documents: true, decks: true, cad: true } }),
+    );
+    render(<EmptyPane paneId={paneId()} />);
+    for (const n of NEW) expect(screen.getByRole('button', { name: n })).toBeEnabled();
   });
 });

@@ -18,7 +18,7 @@ describe('buildTree', () => {
       e('Plan.md'),
       e('Plan.canvas'),
       e('Plan 2.md'),
-      e('Plan.docx'),
+      e('Plan.odt'),
       e('Plan-b.md'),
       e('Plan.base'),
       e('Planet.md'),
@@ -29,7 +29,7 @@ describe('buildTree', () => {
       'Plan.md',
       'Plan 2.md',
       'Plan-b.md',
-      'Plan.docx',
+      'Plan.odt',
       'Planet.md',
     ]);
   });

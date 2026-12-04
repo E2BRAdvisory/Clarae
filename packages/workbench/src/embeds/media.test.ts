@@ -22,7 +22,13 @@ let content: Record<string, string>;
 const read = (path: string) => (): Promise<BinaryContent> => {
   reads++;
   const text = content[path] ?? path;
-  return Promise.resolve({ path, mime: 'image/png', data: btoa(text), size: text.length });
+  return Promise.resolve({
+    path,
+    mime: 'image/png',
+    data: btoa(text),
+    size: text.length,
+    hash: '',
+  });
 };
 
 beforeEach(() => {
@@ -146,7 +152,7 @@ describe('file names without the extension', () => {
 
   it('keeps the whole name of a file that opens outside the application', () => {
     for (const name of [
-      'Report.docx',
+      'Report.odt',
       'data.zip',
       'LICENSE',
       '.gitignore',
@@ -161,20 +167,20 @@ describe('file names without the extension', () => {
   it('works on the last segment of a path', () => {
     expect(splitName('Projects/2026/Plan.md')).toEqual({ stem: 'Plan', ext: '.md' });
     expect(displayName('Projects/2026/Plan.md')).toBe('Plan');
-    expect(displayName('Docs/Report.docx')).toBe('Report.docx');
+    expect(displayName('Docs/Report.odt')).toBe('Report.odt');
     expect(displayName('Docs/Old.excalidraw.md')).toBe('Old');
     expect(displayPath('Projects/2026/Plan.md')).toBe('Projects/2026/Plan');
-    expect(displayPath('Docs/Report.docx')).toBe('Docs/Report.docx');
+    expect(displayPath('Docs/Report.odt')).toBe('Docs/Report.odt');
     expect(displayPath('Sketch.excalidraw')).toBe('Sketch');
   });
 });
 
 describe('pick lists of files', () => {
   it('label the files without their extension', () => {
-    expect(pickItems(['A/Plan.md', 'Map.canvas', 'Docs/Report.docx'])).toEqual([
+    expect(pickItems(['A/Plan.md', 'Map.canvas', 'Docs/Report.odt'])).toEqual([
       { value: 'A/Plan.md', label: 'A/Plan' },
       { value: 'Map.canvas', label: 'Map' },
-      { value: 'Docs/Report.docx', label: 'Docs/Report.docx' },
+      { value: 'Docs/Report.odt', label: 'Docs/Report.odt' },
     ]);
   });
 

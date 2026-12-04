@@ -63,6 +63,26 @@
           "default": true,
           "description": "Marp presentations (.marp): creating them, the SlideShow panel, full-screen presenting and the HTML, PDF and PPTX exports (ADR-0047, ADR-0048)."
         },
+        "sheets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Spreadsheets on .xlsx files opened and edited in a tab, with CSV and PDF export (ADR-0074, ADR-0075; since 2.3.0). Off: .xlsx files open with the system application (desktop) or download (web)."
+        },
+        "documents": {
+          "type": "boolean",
+          "default": true,
+          "description": "Documents on .docx files opened and edited in a tab, with PDF and Markdown export (ADR-0074, ADR-0076; since 2.3.0). Off: .docx files open with the system application (desktop) or download (web)."
+        },
+        "decks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Slide decks on .pptx files opened, edited and presented in a tab, with PDF export (ADR-0074, ADR-0077; since 2.3.0); distinct from the Marp presentations of `presentations`. Off: .pptx files open with the system application (desktop) or download (web)."
+        },
+        "cad": {
+          "type": "boolean",
+          "default": true,
+          "description": "2D technical drawings on .dxf files opened and edited in a tab, with SVG and PDF export (ADR-0074, ADR-0078; since 2.3.0). Off: .dxf files open with the system application (desktop) or download (web)."
+        },
         "sharing": {
           "type": "boolean",
           "default": true,

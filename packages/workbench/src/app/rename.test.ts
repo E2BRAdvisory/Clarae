@@ -41,14 +41,14 @@ describe('renameTarget', () => {
     expect(renameTarget('Plan.md', false, 'Plan')).toBeNull();
     expect(renameTarget('Plan.md', false, 'Plan.md')).toBeNull();
     expect(renameTarget('Plan.md', false, 'plan.MD')).toBe('plan.md'); // only the case changes
-    expect(renameTarget('Docs/Report.docx', false, 'Report.docx')).toBeNull();
+    expect(renameTarget('Docs/Report.odt', false, 'Report.odt')).toBeNull();
   });
 
   it('renames a folder, and a file opened outside the application, as typed', () => {
     expect(renameTarget('Projects/Old.md', true, 'New.md')).toBe('Projects/New.md');
     expect(renameTarget('Projects', true, 'Work')).toBe('Work');
-    expect(renameTarget('Docs/Report.docx', false, 'Final.docx')).toBe('Docs/Final.docx');
-    expect(renameTarget('Docs/Report.docx', false, 'Final')).toBe('Docs/Final');
+    expect(renameTarget('Docs/Report.odt', false, 'Final.odt')).toBe('Docs/Final.odt');
+    expect(renameTarget('Docs/Report.odt', false, 'Final')).toBe('Docs/Final');
     expect(renameTarget('LICENSE', false, 'COPYING')).toBe('COPYING');
   });
 });
@@ -86,8 +86,8 @@ describe('promptRename', () => {
   it('shows the whole name of a folder and of a file opened outside the application', async () => {
     const prompt = vi.spyOn(dialog, 'prompt').mockResolvedValue(null);
     await promptRename({ path: 'Maps', isDir: true });
-    await promptRename({ path: 'Docs/Report.docx', isDir: false });
-    expect(prompt.mock.calls.map((c) => c[1])).toEqual(['Maps', 'Report.docx']);
+    await promptRename({ path: 'Docs/Report.odt', isDir: false });
+    expect(prompt.mock.calls.map((c) => c[1])).toEqual(['Maps', 'Report.odt']);
   });
 
   it('asks only for link edits: the filter of a managed kanban that moves is not one', async () => {

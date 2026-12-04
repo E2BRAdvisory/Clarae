@@ -86,7 +86,7 @@ describe('tab labels', () => {
         'Apps/Road.WEBAPP',
         'pic.png',
         'Draw.excalidraw',
-        'Report.docx',
+        'Report.odt',
       ),
     });
     render(<TabBar pane={pane()} />);
@@ -96,7 +96,7 @@ describe('tab labels', () => {
       'Road',
       'pic',
       'Draw',
-      'Report.docx',
+      'Report.odt',
     ]);
   });
 });

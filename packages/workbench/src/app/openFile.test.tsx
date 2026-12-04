@@ -22,7 +22,7 @@ beforeEach(async () => {
   vaultId = info.id;
   useAppStore.getState().setVault(info);
   const v = mock.vaults.get(vaultId);
-  v?.binaries.set('Docs/Report.docx', btoa('docx'));
+  v?.binaries.set('Docs/Report.odt', btoa('docx'));
   v?.binaries.set('Docs/data.zip', btoa('zip'));
   v?.binaries.set('tools/setup.exe', btoa('exe'));
   v?.binaries.set('Media/photo.png', btoa('png'));
@@ -57,15 +57,7 @@ describe('openTarget', () => {
   });
 
   it('sends any other file outside the app, files without extension included', () => {
-    for (const p of [
-      'a.zip',
-      'b.pptx',
-      'c.docx',
-      'd.txt',
-      'LICENSE',
-      'v1.2/Makefile',
-      '.gitignore',
-    ])
+    for (const p of ['a.zip', 'b.ppt', 'c.odt', 'd.txt', 'LICENSE', 'v1.2/Makefile', '.gitignore'])
       expect(openTarget(p), p).toBe('external');
   });
 });
@@ -78,9 +70,9 @@ describe('opening a file by type', () => {
   });
 
   it('hands any other file to the system application on the desktop, without a tab', async () => {
-    useAppStore.getState().openNote('Docs/Report.docx'); // every openNote goes through the router
-    await waitFor(() => expect(mock.systemOpens).toEqual([`${vaultId}:Docs/Report.docx`]));
-    expect(tabs()).not.toContain('Docs/Report.docx');
+    useAppStore.getState().openNote('Docs/Report.odt'); // every openNote goes through the router
+    await waitFor(() => expect(mock.systemOpens).toEqual([`${vaultId}:Docs/Report.odt`]));
+    expect(tabs()).not.toContain('Docs/Report.odt');
   });
 
   it('never runs a program: it offers to show it in the file manager', async () => {

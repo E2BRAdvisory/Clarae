@@ -49,6 +49,26 @@ const (
 	// presenting and the HTML, PDF and PPTX exports (ADR-0047, ADR-0048).
 	Presentations = "presentations"
 
+	// Sheets: Spreadsheets on .xlsx files opened and edited in a tab, with CSV and PDF export
+	// (ADR-0074, ADR-0075; since 2.3.0). Off: .xlsx files open with the system application (desktop)
+	// or download (web).
+	Sheets = "sheets"
+
+	// Documents: Documents on .docx files opened and edited in a tab, with PDF and Markdown export
+	// (ADR-0074, ADR-0076; since 2.3.0). Off: .docx files open with the system application (desktop)
+	// or download (web).
+	Documents = "documents"
+
+	// Decks: Slide decks on .pptx files opened, edited and presented in a tab, with PDF export
+	// (ADR-0074, ADR-0077; since 2.3.0); distinct from the Marp presentations of `presentations`. Off:
+	// .pptx files open with the system application (desktop) or download (web).
+	Decks = "decks"
+
+	// Cad: 2D technical drawings on .dxf files opened and edited in a tab, with SVG and PDF export
+	// (ADR-0074, ADR-0078; since 2.3.0). Off: .dxf files open with the system application (desktop) or
+	// download (web).
+	Cad = "cad"
+
 	// Sharing: Sharing a vault with users and groups, and the received shares: settings section,
 	// status bar and file menu of the workbench; Sharing page, mounts and invitations of the console.
 	Sharing = "sharing"
@@ -101,6 +121,10 @@ var Known = []string{
 	Drawings,
 	Canvas,
 	Presentations,
+	Sheets,
+	Documents,
+	Decks,
+	Cad,
 	Sharing,
 	DrawingLatex,
 	DrawingMermaid,
@@ -123,6 +147,10 @@ var Defaults = map[string]bool{
 	Drawings:          true,
 	Canvas:            true,
 	Presentations:     true,
+	Sheets:            true,
+	Documents:         true,
+	Decks:             true,
+	Cad:               true,
 	Sharing:           true,
 	DrawingLatex:      true,
 	DrawingMermaid:    true,
@@ -145,6 +173,10 @@ var Descriptions = map[string]string{
 	Drawings:          "Excalidraw drawings: creating, opening and embedding .excalidraw files. Off also disables every drawing_* flag.",
 	Canvas:            "Canvas (.canvas): creating and opening canvases.",
 	Presentations:     "Marp presentations (.marp): creating them, the SlideShow panel, full-screen presenting and the HTML, PDF and PPTX exports (ADR-0047, ADR-0048).",
+	Sheets:            "Spreadsheets on .xlsx files opened and edited in a tab, with CSV and PDF export (ADR-0074, ADR-0075; since 2.3.0). Off: .xlsx files open with the system application (desktop) or download (web).",
+	Documents:         "Documents on .docx files opened and edited in a tab, with PDF and Markdown export (ADR-0074, ADR-0076; since 2.3.0). Off: .docx files open with the system application (desktop) or download (web).",
+	Decks:             "Slide decks on .pptx files opened, edited and presented in a tab, with PDF export (ADR-0074, ADR-0077; since 2.3.0); distinct from the Marp presentations of `presentations`. Off: .pptx files open with the system application (desktop) or download (web).",
+	Cad:               "2D technical drawings on .dxf files opened and edited in a tab, with SVG and PDF export (ADR-0074, ADR-0078; since 2.3.0). Off: .dxf files open with the system application (desktop) or download (web).",
 	Sharing:           "Sharing a vault with users and groups, and the received shares: settings section, status bar and file menu of the workbench; Sharing page, mounts and invitations of the console.",
 	DrawingLatex:      "LaTeX formulas in drawings (only while drawings is on).",
 	DrawingMermaid:    "Mermaid diagrams converted to drawings (only while drawings is on).",
@@ -164,10 +196,13 @@ func productDefaults() map[string]any {
 		"features": map[string]any{
 			"ai":                  false,
 			"audio_recorder":      false,
+			"cad":                 true,
 			"canvas":              true,
 			"chat":                false,
 			"collab":              false,
 			"config_dir_v2":       true,
+			"decks":               true,
+			"documents":           true,
 			"drawing_actions":     true,
 			"drawing_auto_export": true,
 			"drawing_latex":       true,
@@ -178,6 +213,7 @@ func productDefaults() map[string]any {
 			"presence":            true,
 			"presentations":       true,
 			"sharing":             true,
+			"sheets":              true,
 			"web_viewer":          true,
 			"web_workbench":       true,
 		},

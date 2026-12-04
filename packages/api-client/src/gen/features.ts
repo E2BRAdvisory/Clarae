@@ -35,6 +35,22 @@ export const Feature = {
   // Marp presentations (.marp): creating them, the SlideShow panel, full-screen presenting and the
   // HTML, PDF and PPTX exports (ADR-0047, ADR-0048).
   Presentations: 'presentations',
+  // Spreadsheets on .xlsx files opened and edited in a tab, with CSV and PDF export (ADR-0074,
+  // ADR-0075; since 2.3.0). Off: .xlsx files open with the system application (desktop) or download
+  // (web).
+  Sheets: 'sheets',
+  // Documents on .docx files opened and edited in a tab, with PDF and Markdown export (ADR-0074,
+  // ADR-0076; since 2.3.0). Off: .docx files open with the system application (desktop) or download
+  // (web).
+  Documents: 'documents',
+  // Slide decks on .pptx files opened, edited and presented in a tab, with PDF export (ADR-0074,
+  // ADR-0077; since 2.3.0); distinct from the Marp presentations of `presentations`. Off: .pptx
+  // files open with the system application (desktop) or download (web).
+  Decks: 'decks',
+  // 2D technical drawings on .dxf files opened and edited in a tab, with SVG and PDF export
+  // (ADR-0074, ADR-0078; since 2.3.0). Off: .dxf files open with the system application (desktop) or
+  // download (web).
+  Cad: 'cad',
   // Sharing a vault with users and groups, and the received shares: settings section, status bar and
   // file menu of the workbench; Sharing page, mounts and invitations of the console.
   Sharing: 'sharing',
@@ -82,6 +98,10 @@ export const FEATURES: readonly Feature[] = [
   Feature.Drawings,
   Feature.Canvas,
   Feature.Presentations,
+  Feature.Sheets,
+  Feature.Documents,
+  Feature.Decks,
+  Feature.Cad,
   Feature.Sharing,
   Feature.DrawingLatex,
   Feature.DrawingMermaid,
@@ -104,6 +124,10 @@ export const FEATURE_DEFAULTS: Readonly<Record<Feature, boolean>> = {
   [Feature.Drawings]: true,
   [Feature.Canvas]: true,
   [Feature.Presentations]: true,
+  [Feature.Sheets]: true,
+  [Feature.Documents]: true,
+  [Feature.Decks]: true,
+  [Feature.Cad]: true,
   [Feature.Sharing]: true,
   [Feature.DrawingLatex]: true,
   [Feature.DrawingMermaid]: true,

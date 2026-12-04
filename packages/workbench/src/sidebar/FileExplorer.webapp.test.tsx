@@ -78,7 +78,7 @@ describe('the explorer and applications', () => {
       ['Old.excalidraw.md', 'Old'],
       ['Map.canvas', 'Map'],
       ['Deck.MARP', 'Deck'],
-      ['Report.docx', 'Report.docx'],
+      ['Report.odt', 'Report.odt'],
       ['LICENSE', 'LICENSE'],
       ['.gitignore', '.gitignore'],
     ] as const)

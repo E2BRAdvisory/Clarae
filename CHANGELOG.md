@@ -6,6 +6,54 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-04
+
+Suite documenti (M36, ADR-0074…0078), desktop e workbench web: fogli di calcolo `.xlsx`, documenti `.docx`, presentazioni `.pptx` e disegni tecnici `.dxf` si aprono e si modificano in una scheda, come file ordinari del vault. I flag `sheets`, `documents`, `decks` e `cad` sono **accesi di default**; un profilo di configurazione può spegnerli, e il file si apre allora con l'app di sistema o si scarica. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.3.0 lavorano con client e cloud 2.2.x, 2.1.x e 2.0.x. Decisioni: [ADR-0074](docs/adr/0074-suite-documenti.md), [ADR-0075](docs/adr/0075-foglio-di-calcolo-xlsx.md), [ADR-0076](docs/adr/0076-documento-docx.md), [ADR-0077](docs/adr/0077-presentazione-pptx.md) e [ADR-0078](docs/adr/0078-disegno-tecnico-dxf.md), **proposte**, da recepire in `Specifications.md` dall'owner.
+
+### Novità
+
+- **Editor dei quattro formati**, nel perimetro v1 descritto in [Documenti d'ufficio](docs/user-guide/documenti-ufficio.md): foglio di calcolo (formule e ricalcolo, celle unite, riquadri bloccati, ordinamento, più fogli), documento (stili, elenchi, tabelle, immagini, link), presentazione (forme, miniature, note, presentazione a schermo intero con vista relatore) e disegno tecnico (strumenti di disegno, riga di comando, snap, layer). Autosalvataggio, annulla e ripeti, banner di conflitto e, quando una modifica rischierebbe di perdere parti del file, apertura in sola lettura con un avviso. Ciò che gli editor non modellano si conserva; le parti non toccate si riscrivono identiche.
+- **Esportazioni**: CSV e PDF del foglio, PDF e Markdown del documento, PDF della presentazione, SVG e PDF del disegno tecnico.
+- **Ricerca nel testo dei documenti**: la ricerca trova il testo di fogli, documenti, presentazioni e disegni, anche dei file già presenti nel vault, indicizzati di nuovo al primo avvio (migrazione locale `0007_reindex_office` di `index.db`, automatica).
+- **Voci «Nuovo»** per i quattro tipi nella ribbon, nello stato vuoto e nell'esploratore, e **incorporamento come scheda** (`![[…]]`) con nome e icona del file.
+- **«Apri con l'app predefinita» per ogni file** nel menu contestuale dell'esploratore: sul desktop vale anche per i file che l'app apre in una scheda, e salva prima le modifiche in sospeso, così l'applicazione del sistema apre ciò che si vede. Sul web la voce è «Download».
+- **Comando «Nuova presentazione Marp»** per distinguere le presentazioni `.marp` da quelle `.pptx`.
+
+### Correzioni
+
+Trovate nella revisione della milestone:
+
+- `CadAPI.Pick`, `SheetAPI.Query` e `SheetAPI.Styles` restituivano `null` al posto di un risultato vuoto.
+- Testo del disegno perso chiudendo la scheda durante il salvataggio; eliminazione e rinomina del foglio attivo non salvate; operazioni in volo alla chiusura; appunti tra documenti che portavano elementi dell'altra sessione; comandi della presentazione eseguiti sulla scheda sbagliata.
+- Indicizzazione dei vault esistenti, costo degli `.xlsx` numerici ostili, escape del Markdown esportato.
+
+### Compatibilità
+
+- I flag `sheets`, `documents`, `decks` e `cad` passano da spenti ad accesi di default. Chi non vuole gli editor li spegne nel profilo globale o in uno di gruppo (per esempio `{"features": {"cad": false}}`).
+- Nessun merge per questi formati: modifiche concorrenti di autori diversi producono una copia di conflitto; con lo stesso autore vince la più recente e la precedente resta nello storico.
+
+### Contratti
+
+- `api/openapi.yaml`: `info.version` a 2.3.0 (stub rigenerati); nessuna operazione nuova né cambiata.
+- Binding del core (desktop e WebAssembly): nuovi servizi `OfficeAPI`, `SheetAPI`, `DocxAPI`, `PptxAPI` e `CadAPI`; `VaultAPI.ReadBinary` restituisce anche l'hash e `VaultAPI.WriteBinary(vaultId, path, base64, expectedHash)` scrive con la stessa protezione di `WriteNote`.
+- Nel workbench web i motori sono in un secondo modulo WebAssembly, `clarae-office.wasm` (circa 3,2 MB gzip, limite 6144 kB), caricato in un worker dedicato solo alla prima apertura di uno di questi file; il core cresce di poco con l'estrazione del testo (circa 7,3 MB gzip, limite 8 MB).
+- Config Profile: i default di `features.sheets`, `features.documents`, `features.decks` e `features.cad` sono `true`.
+
+### Documentazione
+
+- ADR-0074…0078, sezione M36 della roadmap, guida utente [Documenti d'ufficio](docs/user-guide/documenti-ufficio.md), guida dell'amministratore (note sui flag) e [lista di prova](docs/qa/m36-checklist.md).
+
+### Limiti noti
+
+- **Fedeltà approssimata**: font, impaginazione e adattamento del testo dei file prodotti da altre applicazioni non sono identici.
+- **Corpus sintetico**: i file di prova sono generati (l'automazione di Office è stata negata); nessun file scritto dai motori è stato ancora riaperto in Excel, Word, PowerPoint o AutoCAD. Le misure di fluidità (fps) della UI non sono state fatte.
+- **Funzioni previste dagli ADR non ancora presenti**: «Salva una copia modificabile» per i file aperti in sola lettura, import CSV, filtro righe del foglio, comandi per i formati e gli stili del foglio.
+- Le prove manuali sull'app reale (`task run-desktop`, lista [m36-checklist](docs/qa/m36-checklist.md)) restano da fare.
+
+### Verificato
+
+Sull'albero della 2.3.0 (2026-12-04): in `task ci`, lint (brand, versioni Wails, Go, TS), `vet-windows`, `vet-linux`, typecheck, `vuln`, `wailsjs` e `test-go` verdi; `test-ts` verde ma per un test di `cad/CadView.test.tsx` che aspettava 1 s un pick asincrono con la macchina sotto carico (passato da solo 5 volte su 5, l'attesa ora è di 5 s): rieseguito per intero, 3.434 test passati e 46 saltati; `conformance` (307 test), `test-wasm`, `test-core`, `web-budget` (core 7.305 kB gzip su 8.192, `clarae-office.wasm` 3.226 su 6.144, workbench iniziale 2.209 kB su 2.500), `parity` e `check-gen`, eseguiti uno a uno, verdi. Matrice e2e: `office.spec.ts` e `workflows.spec.ts` verdi su desktop-mock e sul core WebAssembly; la matrice completa era verde salvo spec dei disegni instabili sotto carico, passati da soli. Revisione avversariale fatta per ogni sessione e rilievi corretti con test di regressione. Le prove manuali sull'app reale (`docs/qa/m36-checklist.md`, `task run-desktop`) e la riapertura in Office dei file salvati restano da fare.
+
 ## [2.2.1] - 2026-12-02
 
 Correzione del layout del Kanban (M35), desktop e workbench web. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.2.1 lavorano con client e cloud 2.2.0, 2.1.x e 2.0.x.
