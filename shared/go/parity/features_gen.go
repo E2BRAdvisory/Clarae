@@ -309,6 +309,18 @@ const (
 
 	// AdminAudit: Registro di audit
 	AdminAudit FeatureID = "admin.audit"
+
+	// SheetsEdit: Fogli di calcolo su file .xlsx
+	SheetsEdit FeatureID = "sheets.edit"
+
+	// DocumentsEdit: Documenti su file .docx
+	DocumentsEdit FeatureID = "documents.edit"
+
+	// DecksEdit: Presentazioni su file .pptx
+	DecksEdit FeatureID = "decks.edit"
+
+	// CadEdit: Disegni tecnici su file .dxf
+	CadEdit FeatureID = "cad.edit"
 )
 
 // Features lists every feature id, in the order of the registry.
@@ -415,4 +427,8 @@ var Features = []FeatureID{
 	AdminConfig,
 	AdminStorage,
 	AdminAudit,
+	SheetsEdit,
+	DocumentsEdit,
+	DecksEdit,
+	CadEdit,
 }

@@ -107,6 +107,7 @@ async function start(): Promise<void> {
       },
       localOnly,
       fsTrace: Boolean(import.meta.env.CLARAE_E2E) && params.has('fstrace'),
+      e2eFeatures: localOnly ? (params.get('features') ?? '').split(',').filter(Boolean) : [],
       assets,
       version: typeof __CLARAE_VERSION__ === 'undefined' ? 'dev' : __CLARAE_VERSION__,
       progress: (step) => show(message(STEP_MESSAGE[step])),

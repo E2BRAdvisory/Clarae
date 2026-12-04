@@ -21,6 +21,7 @@ import {
   type CoreHandle,
 } from './bridge';
 import { coreClient, type BindingHooks } from './core.gen';
+import { createOffice } from './office';
 import { VAULTS_DIR, folderOf, runCreation, type Creation, type MountCreate } from './create';
 import { legacyDeviceUser } from './device';
 import { onLeaveRequest } from './forget';
@@ -74,6 +75,11 @@ export interface LaunchOptions {
   progress(step: 'core' | 'session' | 'vault' | 'ui'): void;
   /** Log the core's file system calls (diagnostics; E2E builds only). */
   fsTrace?: boolean;
+  /**
+   * Config Profile flags forced on in the page (E2E builds with `?local` only: a folder of the browser has no
+   * cloud, so no profile): the reserved office flags of M36 are off by default and a spec turns them on.
+   */
+  e2eFeatures?: string[];
 }
 
 export interface Launched {
@@ -386,17 +392,36 @@ export async function launchWorkbench(o: LaunchOptions): Promise<Launched> {
     readyTimeoutMs: LIMITS.ready,
   });
   started = true;
+  // The document engines (ADR-0074 §6): a second module, in a worker started by the first office call.
+  const office = createOffice({ asset: o.assets.office, readyTimeoutMs: LIMITS.ready });
   try {
     await core.start(LIMITS.start);
   } catch (e) {
     // A core stuck in its start-up is of no use: stop it so the error page is the end of it.
     core.terminate();
+    office.terminate();
     throw e;
   }
-  installWailsGlobals(core, window, bindingHooks);
+  // E2E builds, a folder of the browser (`?local&features=…`): flags of the profile forced on, which the
+  // observer of the binding writes into the answer (a folder has no cloud, so no profile to carry them).
+  if (import.meta.env.CLARAE_E2E && o.localOnly && o.e2eFeatures?.length) {
+    // `-name` forces the flag off (a profile that turns a default-on flag off).
+    const forced = Object.fromEntries(
+      o.e2eFeatures.map((n) => (n.startsWith('-') ? [n.slice(1), false] : [n, true])),
+    );
+    bindingHooks.ConfigAPI = {
+      Effective: (_args, state) => {
+        state.features = { ...state.features, ...forced };
+      },
+    };
+  }
+  installWailsGlobals(core, window, bindingHooks, office);
   core.domReady();
   // Leaving the page: let the core close its databases (best effort, the page may already be going away).
-  window.addEventListener('pagehide', () => void core.shutdown().catch(() => undefined));
+  window.addEventListener('pagehide', () => {
+    void core.shutdown().catch(() => undefined);
+    void office.shutdown().catch(() => undefined);
+  });
   // Ask the browser not to evict the copies under storage pressure (it may still say no).
   void navigator.storage?.persist?.().catch(() => false);
 
@@ -414,6 +439,7 @@ export async function launchWorkbench(o: LaunchOptions): Promise<Launched> {
     ).ConfigAPI.Effective();
     if (!featureEnabled(state.features, Feature.WebWorkbench)) {
       core.terminate();
+      office.terminate();
       throw new Error(DISABLED);
     }
   }
@@ -535,6 +561,7 @@ export async function launchWorkbench(o: LaunchOptions): Promise<Launched> {
     (discard) => {
       if (!discard) return void backToConsole();
       core.terminate();
+      office.terminate();
       goToConsole();
     },
     legacyKey, // a console of 1.4 left open asks in its own key

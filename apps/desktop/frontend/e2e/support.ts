@@ -79,6 +79,7 @@ interface MockVault {
 interface MockWindow {
   __mock: {
     vaults: Map<string, MockVault>;
+    config: Record<string, unknown>;
     emit(name: string, payload: unknown): void;
   };
 }
@@ -144,21 +145,44 @@ export async function seedVault(page: Page, seed: Seed): Promise<void> {
   );
 }
 
-/** Opens a vault with the Files tab showing; optionally seeds notes first. */
+/**
+ * Opens a vault with the Files tab showing; optionally seeds notes first. `features` are Config Profile
+ * flags set for the vault (a profile of a cloud would): `name` turns one on, `-name` turns it off: the mock's profile on the desktop target, and
+ * `?local&features=…` of the web workbench (E2E builds only, web/src/workbench/launch.ts) on the web.
+ */
 export async function openVault(
   page: Page,
   files: Record<string, string> = {},
   binaries: Record<string, string> = {},
+  opts: { features?: string[] } = {},
 ): Promise<void> {
+  const features = opts.features ?? [];
   if (onWeb()) {
     // A folder of this browser, without a cloud (E2E builds only); a fresh name per test keeps vaults apart.
     const name = `ui-${Math.random().toString(36).slice(2, 10)}`;
-    await page.goto(`/vaults/${name}/open?local`);
+    const flags = features.length ? `&features=${features.join(',')}` : '';
+    await page.goto(`/vaults/${name}/open?local${flags}`);
     await expect(page.getByRole('tab', { name: 'Files' })).toBeVisible({ timeout: 90_000 });
   } else {
     await page.goto('/');
     await page.getByRole('button', { name: 'Open folder as vault' }).click();
     await expect(page.getByRole('tab', { name: 'Files' })).toBeVisible();
+  }
+  if (features.length && !onWeb()) {
+    await page.evaluate((names) => {
+      const m = (window as unknown as MockWindow).__mock;
+      const profile = m.config;
+      const on = Object.fromEntries(
+        names.map((n) => (n.startsWith('-') ? [n.slice(1), false] : [n, true])),
+      );
+      m.config = {
+        ...profile,
+        version: 2,
+        managed: true,
+        features: { ...(profile['features'] as object), ...on },
+      };
+      m.emit('config:updated', m.config);
+    }, features);
   }
   await seedVault(page, { files, binaries });
 }

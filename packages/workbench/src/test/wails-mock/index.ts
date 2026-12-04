@@ -23,6 +23,7 @@ import { createUpdaterMock } from '../../updater/mock';
 import { createWebViewMock, type MockWebView } from './webview';
 import { createTerminalMock, type MockTerminal } from './terminal';
 import { createPresenceMock, type MockPresence } from './presence';
+import { createOfficeEngine, officeEngineAvailable } from './officeEngine';
 import type {
   AppSettings,
   ConfigState,
@@ -621,7 +622,24 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
             pdf: 'application/pdf',
           } as Record<string, string>
         )[ext] ?? 'application/octet-stream';
-      return Promise.resolve({ path, mime, data, size: data.length });
+      return Promise.resolve({ path, mime, data, size: data.length, hash: hashOf(data) });
+    },
+    // Like WriteNote, over the binaries (base64): '' creates, a stale hash is a conflict.
+    WriteBinary: (
+      id: string,
+      path: string,
+      data: string,
+      expectedHash: string,
+    ): Promise<WriteResult> => {
+      const v = vaultOf(id);
+      const current = v.binaries.get(path);
+      if (expectedHash === '' && current !== undefined)
+        return reject('exists: destination already exists');
+      if (expectedHash !== '' && (current === undefined || hashOf(current) !== expectedHash))
+        return reject('conflict: file changed on disk');
+      v.binaries.set(path, data);
+      changed(id, [path], current === undefined ? [path] : []);
+      return Promise.resolve({ path, hash: hashOf(data), size: atob(data).length });
     },
     OpenWithSystemApp: (id: string, path: string): Promise<void> => {
       const v = vaultOf(id);
@@ -661,6 +679,23 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
       changed(id, [candidate], [candidate]);
       return Promise.resolve(candidate);
     },
+  };
+
+  // The office engines are Go in the real hosts; here a few bytes tell the kinds apart (and the
+  // payload of "cad" is a real DXF text, which the app writes as a note).
+  const BLANK: Record<string, { text: string; ext: string }> = {
+    sheet: { text: 'MOCK-XLSX', ext: '.xlsx' },
+    textdoc: { text: 'MOCK-DOCX', ext: '.docx' },
+    deck: { text: 'MOCK-PPTX', ext: '.pptx' },
+    cad: { text: '0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n', ext: '.dxf' },
+  };
+  const OfficeAPI = {
+    Blank: (kind: string): Promise<{ data: string; ext: string }> => {
+      const b = BLANK[kind];
+      if (!b) return reject(`invalid-argument: unknown kind ${kind}`);
+      return Promise.resolve({ data: btoa(b.text), ext: b.ext });
+    },
+    Kinds: (): Promise<string[]> => Promise.resolve(Object.keys(BLANK)),
   };
 
   const ExportAPI = {
@@ -1819,6 +1854,9 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
       WebViewAPI: webviews.api,
       TerminalAPI: terminals.api,
       PresenceAPI: presences.api,
+      OfficeAPI,
+      // With the real engines when the build has them (office.ts), over the placeholder OfficeAPI above.
+      ...(officeEngineAvailable() ? createOfficeEngine() : {}),
       ...notesMock({ vaultOf, resolve, changed }),
       HistoryAPI: createHistoryAPI(mock.history, {
         files: (id) => vaultOf(id).files,

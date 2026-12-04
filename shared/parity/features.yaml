@@ -1189,7 +1189,7 @@ features:
     title: Allegati e media
     desktop:
       status: yes
-      bindings: [VaultAPI.ReadBinary, VaultAPI.SaveAttachment]
+      bindings: [VaultAPI.ReadBinary, VaultAPI.SaveAttachment, VaultAPI.WriteBinary]
     workbench:
       status: yes
     tests:
@@ -1204,7 +1204,7 @@ features:
     title: Apertura dei file per tipo (applicazione del sistema o download)
     desktop:
       status: yes
-      note: note, lavagne, base, disegni, immagini, PDF, audio e video si aprono in una scheda; ogni altro file con l'applicazione del sistema, e un programma mai (si mostra nella cartella), ADR-0047
+      note: note, lavagne, base, disegni, immagini, PDF, audio e video si aprono in una scheda; ogni altro file con l'applicazione del sistema, e un programma mai (si mostra nella cartella), ADR-0047; il menu contestuale dell'esploratore offre «Apri con l'app predefinita» per ogni file, anche per quelli che si aprono in una scheda (le modifiche in sospeso si salvano prima)
       capability: openWithSystemApp
       bindings: [VaultAPI.OpenWithSystemApp, VaultAPI.RevealInFolder]
     workbench:
@@ -1214,6 +1214,7 @@ features:
     tests:
       desktop:
         - packages/workbench/src/app/openFile.test.tsx
+        - packages/workbench/src/sidebar/FileExplorer.openWith.test.tsx
         - apps/desktop/internal/app/bindings_files_test.go
         - shared/go/pathrules/pathrules_test.go
         - apps/desktop/frontend/e2e/open-by-type.spec.ts
@@ -2358,6 +2359,181 @@ features:
         - web/src/pages/admin/Audit.test.tsx
       cloud:
         - services/cloud/test/integration/admin_test.go
+
+  # ---- suite documenti (M36, ADR-0074) -------------------------------------------------------------
+  - id: sheets.edit
+    title: Fogli di calcolo su file .xlsx
+    desktop:
+      status: yes
+      bindings:
+        [
+          OfficeAPI.Blank,
+          OfficeAPI.Kinds,
+          SheetAPI.Apply,
+          SheetAPI.Cell,
+          SheetAPI.Close,
+          SheetAPI.ExportCSV,
+          SheetAPI.ImportCSV,
+          SheetAPI.Info,
+          SheetAPI.Layout,
+          SheetAPI.Open,
+          SheetAPI.Query,
+          SheetAPI.Redo,
+          SheetAPI.Serialize,
+          SheetAPI.SetLocale,
+          SheetAPI.Styles,
+          SheetAPI.Undo,
+        ]
+      commands: [sheet:new, sheet:export-csv, sheet:export-pdf]
+      note: "il flag `sheets` del profilo (spento di default) accende `sheet:new` e l'apertura dei file `.xlsx` in una scheda (ADR-0074, ADR-0075); il motore (fogli, formule, stili, CSV) è Go e le sessioni stanno nel core, la UI disegna su canvas la finestra visibile"
+    workbench:
+      status: yes
+      note: 'lo stesso motore Go compilato nel modulo `clarae-office.wasm`, in un worker avviato al primo uso (SRI e CSP come il core): la UI è la stessa del desktop; la matrice e2e (`office.spec.ts`) crea un foglio, scrive una formula, attende il salvataggio, chiude e riapre la scheda sul core WebAssembly'
+    tests:
+      desktop:
+        - shared/go/features/features_test.go
+        - apps/desktop/internal/officeapi/sheet_test.go
+        - packages/workbench/src/sheet/SheetView.test.tsx
+        - packages/workbench/src/sheet/cache.test.ts
+        - packages/workbench/src/sheet/csv.test.ts
+        - packages/workbench/src/sheet/model.test.ts
+        - packages/workbench/src/sheet/paint.test.ts
+        - packages/workbench/src/office/office.test.tsx
+        - packages/workbench/src/office/exportCommands.test.ts
+        - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.edit
+    title: Documenti su file .docx
+    desktop:
+      status: yes
+      bindings:
+        [
+          OfficeAPI.Blank,
+          OfficeAPI.Kinds,
+          DocxAPI.AddDocxImage,
+          DocxAPI.CloseDocx,
+          DocxAPI.OpenDocx,
+          DocxAPI.ReadImage,
+          DocxAPI.SaveDocx,
+        ]
+      commands: [textdoc:new, textdoc:export-pdf, textdoc:export-md]
+      note: "il flag `documents` del profilo (spento di default) accende `textdoc:new` e l'apertura dei file `.docx` in una scheda (ADR-0074, ADR-0076): sessioni di OOXML nel core Go, editor ProseMirror nella UI"
+    workbench:
+      status: yes
+      note: 'lo stesso motore Go compilato nel modulo `clarae-office.wasm`, in un worker avviato al primo uso; la matrice e2e (`office.spec.ts`) crea un documento, scrive un paragrafo, attende il salvataggio, chiude e riapre la scheda sul core WebAssembly'
+    tests:
+      desktop:
+        - shared/go/features/features_test.go
+        - apps/desktop/internal/officeapi/docx_test.go
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - packages/workbench/src/textdoc/clipboard.test.ts
+        - packages/workbench/src/textdoc/editing.test.ts
+        - packages/workbench/src/textdoc/markdown.test.ts
+        - packages/workbench/src/office/office.test.tsx
+        - packages/workbench/src/office/exportCommands.test.ts
+        - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: decks.edit
+    title: Presentazioni su file .pptx
+    desktop:
+      status: yes
+      bindings:
+        [
+          OfficeAPI.Blank,
+          OfficeAPI.Kinds,
+          PptxAPI.ClosePptx,
+          PptxAPI.OpenPptx,
+          PptxAPI.ReadMedia,
+          PptxAPI.SavePptx,
+        ]
+      commands:
+        [
+          deck:new,
+          deck:undo,
+          deck:redo,
+          deck:slide-add,
+          deck:slide-duplicate,
+          deck:slide-delete,
+          deck:present,
+          deck:present-current,
+          deck:export-pdf,
+        ]
+      note: "il flag `decks` del profilo (spento di default) accende `deck:new` e l'apertura dei file `.pptx` in una scheda (ADR-0074, ADR-0077): sessioni nel core Go, palco, miniature e presentazione nella UI"
+    workbench:
+      status: yes
+      note: 'lo stesso motore Go compilato nel modulo `clarae-office.wasm`, in un worker avviato al primo uso; la matrice e2e (`office.spec.ts`) crea una presentazione, aggiunge una casella di testo e una slide, attende il salvataggio, chiude e riapre la scheda sul core WebAssembly'
+    tests:
+      desktop:
+        - shared/go/features/features_test.go
+        - apps/desktop/internal/officeapi/pptx_test.go
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/geometry.test.ts
+        - packages/workbench/src/deck/history.test.ts
+        - packages/workbench/src/deck/model.test.ts
+        - packages/workbench/src/deck/store.test.ts
+        - packages/workbench/src/office/office.test.tsx
+        - packages/workbench/src/office/exportCommands.test.ts
+        - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.edit
+    title: Disegni tecnici su file .dxf
+    desktop:
+      status: yes
+      bindings:
+        [
+          OfficeAPI.Blank,
+          OfficeAPI.Kinds,
+          CadAPI.Apply,
+          CadAPI.Close,
+          CadAPI.Describe,
+          CadAPI.ExportSVG,
+          CadAPI.Info,
+          CadAPI.New,
+          CadAPI.Open,
+          CadAPI.OpenData,
+          CadAPI.Pick,
+          CadAPI.QueryViewport,
+          CadAPI.Redo,
+          CadAPI.SelectBox,
+          CadAPI.Serialize,
+          CadAPI.Snap,
+          CadAPI.Undo,
+        ]
+      commands: [cad:new, cad:export-svg, cad:export-pdf]
+      note: "il flag `cad` del profilo (spento di default) accende `cad:new` e l'apertura dei file `.dxf` in una scheda (ADR-0074, ADR-0078): il motore 2D (DXF, comandi, snap, selezione) è Go, la UI disegna su canvas"
+    workbench:
+      status: yes
+      note: 'lo stesso motore Go compilato nel modulo `clarae-office.wasm`, in un worker avviato al primo uso; la matrice e2e (`office.spec.ts`) crea un disegno, traccia una linea dalla riga di comando, attende il salvataggio, chiude e riapre la scheda sul core WebAssembly'
+    tests:
+      desktop:
+        - shared/go/features/features_test.go
+        - apps/desktop/internal/officeapi/cad_test.go
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/geometry.test.ts
+        - packages/workbench/src/cad/paint.test.ts
+        - packages/workbench/src/cad/scene.test.ts
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/viewport.test.ts
+        - packages/workbench/src/office/office.test.tsx
+        - packages/workbench/src/office/exportCommands.test.ts
+        - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
 
 server_only:
   - operationId: healthz

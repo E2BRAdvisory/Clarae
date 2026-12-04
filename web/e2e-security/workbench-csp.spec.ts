@@ -139,6 +139,69 @@ test('the workbench boots under the production policy, with no violation and no 
   expect(pageErrors).toEqual([]);
 });
 
+// The document engines (M36, ADR-0074 §6): clarae-office.wasm and its worker load lazily, on the first office
+// call, under the same policy: the worker from a blob: of the SRI-checked script, the module fetched with its
+// integrity and instantiated under 'wasm-unsafe-eval' only, the four editors mount, no violation, no request
+// outside the origin. The four flags of the profile are forced on by the E2E build (`features` of `?local`).
+test('the office module and its worker load lazily under the production CSP, with no violation', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const violations: string[] = [];
+  const foreign: string[] = [];
+  const pageErrors: string[] = [];
+  const wasm: { url: string; encoding: string | undefined; type: string | undefined }[] = [];
+  const workers: string[] = [];
+  page.on('worker', (w) => workers.push(w.url()));
+  page.on('console', (m) => {
+    if (/content security policy|refused to|unsafe-eval/i.test(m.text())) violations.push(m.text());
+  });
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('request', (r) => {
+    const u = r.url();
+    if (!u.startsWith(ORIGIN) && !u.startsWith('blob:') && !u.startsWith('data:')) foreign.push(u);
+  });
+  page.on('response', (r) => {
+    if (r.url().endsWith('.wasm') || r.url().endsWith('.wasm.gz')) {
+      const h = r.headers();
+      wasm.push({ url: r.url(), encoding: h['content-encoding'], type: h['content-type'] });
+    }
+  });
+
+  await page.goto(`${ORIGIN}/vaults/cspoffice/open?local&features=sheets,documents,decks,cad`);
+  await expect(page.locator('header.titlebar .title')).toHaveText('cspoffice', {
+    timeout: 120_000,
+  });
+  // Lazy: a user who opens no document never fetches the module.
+  expect(wasm.some((w) => /clarae-office/.test(w.url))).toBe(false);
+  const workersBefore = workers.length;
+
+  const create = async (command: string, view: string): Promise<void> => {
+    await page.keyboard.press('ControlOrMeta+p');
+    await page.getByPlaceholder('Type a command…').fill(command);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId(view)).toBeVisible({ timeout: 120_000 });
+  };
+  await create('New spreadsheet', 'sheet-view');
+  await create('New document', 'textdoc-paper');
+  await create('New slide deck', 'deck-view');
+  await create('New technical drawing', 'cad-view');
+
+  // One more worker, from a blob: of the checked script, never from its URL; the module came as the cloud
+  // sends WebAssembly (application/wasm, gzip).
+  expect(workers.length).toBe(workersBefore + 1);
+  expect(workers.filter((u) => !u.startsWith('blob:'))).toEqual([]);
+  const office = wasm.filter((w) => /clarae-office/.test(w.url));
+  expect(office.length).toBeGreaterThanOrEqual(1);
+  for (const w of office) {
+    expect(w.type).toBe('application/wasm');
+    expect(w.encoding).toBe('gzip');
+  }
+  expect(violations).toEqual([]);
+  expect(foreign).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
 // The 3D graph (M18-D, ADR-0055) under the same policy: three.js and 3d-force-graph come as a lazy
 // chunk, the layout runs in the layout worker, and nothing of it may need 'unsafe-eval' or a request
 // outside the origin. WebGL2 in headless Chromium comes from SwiftShader (the flags are the file's:

@@ -6,9 +6,9 @@
 // CLARAE_E2E=1 makes main.tsx install the in-memory Wails mock (Playwright).
 // The style sheets of the lazy chunks are linked by the chunks themselves (lazyStyles): a safety net, it links none today.
 import * as esbuild from 'esbuild';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -131,6 +131,17 @@ function serve(port) {
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
+// E2E builds run the document engines of M36 for real: the Wails mock forwards the office services to the
+// same worker the web workbench uses (web/src/workbench/office-worker.ts) over clarae-office.wasm
+// (`task wasm-office`), so a spec drives the actual sheet, document, deck and CAD engines on both targets of
+// the matrix. Without the module the mock keeps its placeholders.
+const officeWasm = resolve(root, '../../../build/wasm/clarae-office.wasm');
+const officeEngine = e2e && existsSync(officeWasm);
+if (e2e && !officeEngine)
+  console.warn(
+    `The office module is missing (${officeWasm}): the mock has no document engines. Build it with: task wasm-office`,
+  );
+
 const base = baseOptions({ dev });
 const options = {
   ...base,
@@ -152,6 +163,7 @@ const options = {
     'import.meta.env.CLARAE_E2E': JSON.stringify(e2e ? '1' : ''),
     'import.meta.env.CLARAE_COLLAB': JSON.stringify(collab ? '1' : ''),
     'import.meta.env.CLARAE_AI': JSON.stringify(ai ? '1' : ''),
+    'import.meta.env.CLARAE_OFFICE_ENGINE': JSON.stringify(officeEngine ? '1' : ''),
   },
   plugins: [
     ...base.plugins,
@@ -175,6 +187,20 @@ const workerOptions = {
   minify: options.minify,
   logLevel: 'info',
 };
+
+// The worker of the document engines, for the mock only (E2E builds): self-contained, at a fixed URL.
+const officeWorkerOptions = {
+  ...workerOptions,
+  entryPoints: { 'office-worker': resolve(root, '../../../web/src/workbench/office-worker.ts') },
+  define: { 'import.meta.env.CLARAE_E2E': '"1"' },
+};
+
+/** Puts the office module and its worker in dist/ (E2E builds with the module built). */
+async function buildOfficeEngine() {
+  if (!officeEngine) return;
+  await copyFile(officeWasm, join(dist, 'clarae-office.wasm'));
+  await esbuild.build(officeWorkerOptions);
+}
 
 /**
  * Bundle budget (ADR-0020): what the app loads at start (the entry and its static imports) and
@@ -227,11 +253,13 @@ if (dev) {
   const once = process.argv.includes('--no-watch');
   await (once ? app.rebuild() : app.watch());
   await (once ? worker.rebuild() : worker.watch());
+  await buildOfficeEngine();
   await serve(port);
   console.log(`Local: http://127.0.0.1:${port}/`);
 } else {
   const result = await esbuild.build(options);
   await esbuild.build(workerOptions);
+  await buildOfficeEngine();
   checkBudget(result.metafile);
   if (mode === 'preview') {
     await serve(port);

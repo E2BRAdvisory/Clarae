@@ -107,7 +107,11 @@ export type FeatureId =
   | 'admin.groups' // Amministrazione dei gruppi
   | 'admin.config' // Config Profile e configurazione effettiva
   | 'admin.storage' // Spazio, quote e limiti
-  | 'admin.audit' // Registro di audit;
+  | 'admin.audit' // Registro di audit
+  | 'sheets.edit' // Fogli di calcolo su file .xlsx
+  | 'documents.edit' // Documenti su file .docx
+  | 'decks.edit' // Presentazioni su file .pptx
+  | 'cad.edit' // Disegni tecnici su file .dxf;
 
 /** Every feature id, in the order of the registry. */
 export const FEATURE_IDS: readonly FeatureId[] = [
@@ -213,4 +217,8 @@ export const FEATURE_IDS: readonly FeatureId[] = [
   'admin.config',
   'admin.storage',
   'admin.audit',
+  'sheets.edit',
+  'documents.edit',
+  'decks.edit',
+  'cad.edit',
 ];
