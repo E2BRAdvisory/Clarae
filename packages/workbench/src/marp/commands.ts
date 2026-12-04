@@ -5,7 +5,7 @@
 import { api } from '../app/api';
 import { invalidateVault, uniqueName } from '../app/actions';
 import { drawingBaseName, folderOf } from '../drawing/scene';
-import { beginPrint, endPrint } from '../export/commands';
+import { beginPrint, endPrint } from '../export/print';
 import { i18next } from '../i18n';
 import { backendFor } from '../reading/ReadingView';
 import { useActiveNote } from '../state/activeNote';

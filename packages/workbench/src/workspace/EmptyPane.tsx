@@ -25,6 +25,10 @@ const ITEMS: Item[] = [
   { command: 'canvas:new', icon: 'canvas', flag: Feature.Canvas },
   { command: 'drawing:new', icon: 'pencil', flag: Feature.Drawings },
   { command: 'marp:new', icon: 'slides', flag: Feature.Presentations },
+  { command: 'sheet:new', icon: 'grid', flag: Feature.Sheets },
+  { command: 'textdoc:new', icon: 'note', flag: Feature.Documents },
+  { command: 'deck:new', icon: 'pptx', flag: Feature.Decks },
+  { command: 'cad:new', icon: 'cube', flag: Feature.Cad },
   { command: 'app:new', icon: 'webapp', flag: Feature.WebViewer },
   { command: 'switcher:open', icon: 'search', gap: true },
 ];

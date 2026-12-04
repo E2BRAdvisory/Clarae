@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { api } from '../app/api';
 import { commands } from '../commands/registry';
 import { initI18n } from '../i18n';
+import { useManaged } from '../state/managed';
 import { useAppStore } from '../state/store';
 import { installWailsMock, type WailsMock } from '../test/wails-mock';
 import { DialogHost } from '../ui/dialogs';
@@ -39,6 +40,7 @@ const backend: EmbedBackend = {
       mime: p.endsWith('.mp3') ? 'audio/mpeg' : 'image/png',
       data: PNG,
       size: p === 'big.png' ? 20 << 20 : 7,
+      hash: '',
     }),
 };
 const run = (content: string, over: object = {}) =>
@@ -195,5 +197,30 @@ describe('export commands', () => {
     window.dispatchEvent(new Event('afterprint'));
     expect(document.getElementById('clarae-print')).toBeNull();
     expect(document.body.classList.contains('printing')).toBe(false);
+  });
+});
+
+describe('an office document embedded in an exported note', () => {
+  const any: EmbedBackend = { ...backend, resolve: (_from, target) => Promise.resolve(target) };
+  afterEach(() => useManaged.setState({ features: {} }));
+
+  it('becomes a static card (no button, no file) with its flag on', async () => {
+    useManaged.setState({ features: { sheets: true } });
+    const r = await run('![[Data/Budget.xlsx]]', { backend: any });
+    const doc = new DOMParser().parseFromString(r.html, 'text/html');
+    const card = doc.querySelector('span.embed-card');
+    expect(card?.querySelector('.embed-card-name')?.textContent).toBe('Budget');
+    expect(doc.querySelector('button, a, img')).toBeNull();
+    expect(r.omitted).toEqual([]);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it('is left out and reported with its flag off, like any other attachment', async () => {
+    useManaged.setState({
+      features: { sheets: false, documents: false, decks: false, cad: false },
+    });
+    const r = await run('![[Data/Budget.xlsx]]', { backend: any });
+    expect(r.html).not.toContain('embed-card');
+    expect(r.omitted).toEqual(['Data/Budget.xlsx']);
   });
 });

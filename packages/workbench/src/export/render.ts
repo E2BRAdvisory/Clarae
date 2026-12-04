@@ -12,7 +12,8 @@
 import { parseDrawingRef } from '../drawing/embed/ref';
 import type { BinaryContent } from '../app/api';
 import type { EmbedBackend } from '../embeds/hydrate';
-import { classify, displayName, embedOptions } from '../embeds/media';
+import { embedCard } from '../embeds/card';
+import { classify, displayName, embedOptions, openTarget } from '../embeds/media';
 import { renderMarkdown } from '../reading/render';
 import { extractBlock, extractSection, stripFrontmatter } from '../reading/sections';
 import { sanitizeHtml } from '../util/sanitize';
@@ -198,6 +199,16 @@ async function inlineEmbed(
       await process(ctx, body, path, depth + 1, [...visited, path]);
       return;
     }
+    case 'sheet':
+    case 'textdoc':
+    case 'deck':
+    case 'cad':
+      // A static card (icon, name, kind): the file itself does not travel with the note. With the
+      // flag off the file is a plain attachment, left out like the others.
+      node.replaceWith(
+        openTarget(path) === 'in-app' ? embedCard(path, false) : omit(ctx, path, name),
+      );
+      return;
     default:
       // audio, video, PDF, bases, other files: nothing to show on paper or in a single file
       node.replaceWith(omit(ctx, path, name));

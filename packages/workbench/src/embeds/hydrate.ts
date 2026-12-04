@@ -10,10 +10,12 @@ import {
   displayPath,
   embedOptions,
   loadMedia,
+  openTarget,
   parseSize,
   pdfPage,
   type FileStamp,
 } from './media';
+import { embedCard } from './card';
 import { renderPdf } from './pdf';
 import { renderMath, renderMermaid } from './typeset';
 import type { LinkSpec } from '../editor/types';
@@ -315,6 +317,20 @@ async function fill(
           if (unmount) own(unmount);
         }
         return;
+      case 'sheet':
+      case 'textdoc':
+      case 'deck':
+      case 'cad': {
+        // Their view opens in a tab of its own: with the flag off the file is not opened here at all.
+        if (openTarget(path) !== 'in-app') return notice(el, 'embed-other', displayPath(path));
+        const card = embedCard(path, true);
+        card.addEventListener('click', () =>
+          deps.openLink?.({ target: path, heading: '', block: '', alias: '', embed: false }, false),
+        );
+        el.className = 'embed-card-wrap';
+        el.replaceChildren(card);
+        return;
+      }
       case 'webapp':
         // An application is a page to open in its own tab: embedding it loads nothing, whatever its address.
         return notice(

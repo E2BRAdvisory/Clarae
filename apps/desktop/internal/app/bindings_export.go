@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // maxExportHTML bounds a standalone HTML export (images are inlined as data URIs).
@@ -201,6 +202,19 @@ var exportFormats = map[string]struct {
 		}
 		return nil
 	}},
+	// A spreadsheet sheet or a document exported as text: CSV and Markdown are UTF-8.
+	"text/csv": {".csv", "CSV file (*.csv)", func(d []byte) error {
+		if !utf8.Valid(d) {
+			return errors.New("not valid UTF-8 text")
+		}
+		return nil
+	}},
+	"text/markdown": {".md", "Markdown document (*.md)", func(d []byte) error {
+		if !utf8.Valid(d) {
+			return errors.New("not valid UTF-8 text")
+		}
+		return nil
+	}},
 	// A Marp deck exported by the frontend: an OOXML package, so a ZIP with the two parts every
 	// presentation has.
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": {".pptx", "PowerPoint presentation (*.pptx)", func(d []byte) error {
@@ -220,7 +234,7 @@ var exportFormats = map[string]struct {
 }
 
 // SaveFile asks where to save and writes base64-encoded `data` of the given MIME type (png, svg,
-// pdf, an excalidraw JSON or a pptx presentation). Cancelling the dialog is not an error. Like
+// pdf, an excalidraw JSON, a pptx presentation, a CSV or a Markdown text). Cancelling the dialog is not an error. Like
 // SaveHTML it refuses destinations inside the vault.
 func (e *ExportAPI) SaveFile(vaultID, suggestedName, mime, dataBase64 string) (ExportResult, error) {
 	ov, err := e.app.vault(vaultID)

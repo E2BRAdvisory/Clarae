@@ -7,16 +7,14 @@ import { backendFor } from '../reading/ReadingView';
 import { useActiveNote } from '../state/activeNote';
 import { selectActivePath, useAppStore } from '../state/store';
 import { dialog } from '../ui/dialogs';
-import { printCss, standaloneCss } from './css';
+import { standaloneCss } from './css';
+import { printDocument } from './print';
 import { buildHtmlDocument } from './html';
 import { renderExportBody, type ExportBody } from './render';
 import { displayName } from '../embeds/media';
 
 const t = (key: string, opts: Record<string, unknown> = {}): string =>
   i18next.t(`exportNote.${key}`, opts);
-
-const PRINT_ID = 'clarae-print';
-const PRINT_STYLE_ID = 'clarae-print-style';
 
 /** The note in focus, as the user sees it (unsaved edits included), or null. */
 async function currentNote(): Promise<{ vaultId: string; path: string; content: string } | null> {
@@ -74,55 +72,15 @@ export async function exportNoteHtml(): Promise<void> {
   }
 }
 
-/** Removes the print layer (the application is back to normal). */
-export function endPrint(): void {
-  document.getElementById(PRINT_ID)?.remove();
-  document.getElementById(PRINT_STYLE_ID)?.remove();
-  document.body.classList.remove('printing');
-}
-
-/**
- * Builds the print layer: the document in a light, paper-oriented layout; the stylesheet shows only
- * this layer when the page is printed and hides it on screen. A presentation brings its own
- * stylesheet (its theme and one slide per page) and class.
- */
-export function beginPrint(
-  bodyHtml: string,
-  opts: { css?: string; className?: string } = {},
-): void {
-  endPrint();
-  const style = document.createElement('style');
-  style.id = PRINT_STYLE_ID;
-  style.textContent = opts.css ?? printCss();
-  const layer = document.createElement('div');
-  layer.id = PRINT_ID;
-  const doc = document.createElement('article');
-  doc.className = opts.className ?? 'export-doc';
-  doc.innerHTML = bodyHtml; // sanitized by renderExportBody or renderDeck
-  layer.append(doc);
-  document.head.append(style);
-  document.body.append(layer);
-  document.body.classList.add('printing');
-}
-
 /** Opens the system print dialog on the print layer; "Save as PDF" there produces the PDF. */
 export async function exportNotePdf(): Promise<void> {
   try {
     const r = await render();
     if (!r) return;
-    beginPrint(r.body.html);
-    const imgs = [...document.querySelectorAll<HTMLImageElement>(`#${PRINT_ID} img`)];
-    await Promise.all(imgs.map((i) => i.decode().catch(() => undefined)));
-    window.addEventListener('afterprint', endPrint, { once: true });
-    try {
-      await api.exporter.print();
-    } catch {
-      window.print(); // no native binding (plain browser): the web view's own print
-    }
+    await printDocument(r.body.html);
     const warn = warnings(r.body);
     if (warn) await dialog.alert(t('title'), warn);
   } catch (e) {
-    endPrint();
     await dialog.error(e);
   }
 }

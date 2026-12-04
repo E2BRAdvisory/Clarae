@@ -10,6 +10,7 @@ import {
   runCommand,
 } from '../commands/registry';
 import { getSceneController, subscribeSceneController } from '../drawing/actions/active';
+import { exportersVersion, subscribeExporters } from '../office/exporters';
 import { featureOn, useManaged } from '../state/managed';
 import { selectActivePath, useAppStore } from '../state/store';
 import { useSync } from '../state/sync';
@@ -29,6 +30,11 @@ const ITEMS: Item[] = [
   { command: 'bases:new-kanban', icon: 'kanban' },
   { command: 'bases:new', icon: 'table' },
   { command: 'marp:new', icon: 'slides' },
+  // the office documents (ADR-0074): reserved flags, off until the release that turns them on
+  { command: 'sheet:new', icon: 'grid', flag: Feature.Sheets },
+  { command: 'textdoc:new', icon: 'note', flag: Feature.Documents },
+  { command: 'deck:new', icon: 'pptx', flag: Feature.Decks },
+  { command: 'cad:new', icon: 'cube', flag: Feature.Cad },
   // on by default; a profile can turn applications off (features.web_viewer)
   { command: 'app:new', icon: 'webapp', flag: Feature.WebViewer },
   { command: 'separator:insert', icon: 'separator', gap: true },
@@ -47,6 +53,19 @@ const EXPORTS: Partial<Record<EmbedKind, Item[]>> = {
     { command: 'drawing:export-svg', icon: 'svg' },
     { command: 'drawing:export-pdf', icon: 'pdf' },
   ],
+  sheet: [
+    { command: 'sheet:export-csv', icon: 'table' },
+    { command: 'sheet:export-pdf', icon: 'pdf' },
+  ],
+  textdoc: [
+    { command: 'textdoc:export-pdf', icon: 'pdf' },
+    { command: 'textdoc:export-md', icon: 'note' },
+  ],
+  deck: [{ command: 'deck:export-pdf', icon: 'pdf' }],
+  cad: [
+    { command: 'cad:export-svg', icon: 'svg' },
+    { command: 'cad:export-pdf', icon: 'pdf' },
+  ],
   presentation: [
     { command: 'marp:export-html', icon: 'html' },
     { command: 'marp:export-pdf', icon: 'pdf' },
@@ -61,6 +80,8 @@ export function Ribbon() {
   const activePath = useAppStore(selectActivePath);
   // The drawing exports are enabled while a drawing editor is mounted (it registers late: lazy).
   useSyncExternalStore(subscribeSceneController, getSceneController);
+  // The same for the office documents, whose views register their exports when they mount.
+  useSyncExternalStore(subscribeExporters, exportersVersion);
   useAppStore((s) => s.vault);
   useSync((s) => s);
   const features = useManaged((s) => s.features);

@@ -66,6 +66,12 @@ const RULES: [string, string][] = [
   ['.embed-note', 'border-left: 3px solid var(--border); margin: 1em 0; padding: 0 1em;'],
   ['.embed-note-title', 'font-weight: 600; color: var(--muted);'],
   ['.embed-omitted', 'color: var(--muted); font-style: italic;'],
+  [
+    '.embed-card',
+    'display: inline-flex; align-items: center; gap: 0.5em; border: 1px solid var(--border); border-radius: 6px; padding: 0.3em 0.8em; margin: 0.4em 0; background: var(--code-bg); color: var(--text); font: inherit; break-inside: avoid;',
+  ],
+  ['.embed-card-kind', 'color: var(--muted); font-size: 0.85em;'],
+  ['.embed-card .svg-icon', 'flex: none;'],
   ['.mermaid-diagram', 'text-align: center; margin: 1em 0;'],
   ['.math-display, .katex-display', 'text-align: center; margin: 1em 0; overflow-x: auto;'],
   ['.footnotes', 'font-size: 0.9em; color: var(--muted);'],

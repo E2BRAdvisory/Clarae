@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   hydrate,
   renderEmbedInto,
@@ -8,6 +8,7 @@ import {
 } from './hydrate';
 import { classify, parseSize, pdfPage } from './media';
 import { initI18n } from '../i18n';
+import { useManaged } from '../state/managed';
 
 beforeAll(() => {
   initI18n('en');
@@ -28,7 +29,8 @@ const backend: EmbedBackend = {
     return Promise.resolve(p in notes || p === 'pic.png' || p === 'Tools/GitHub.webapp' ? p : '');
   },
   readNote: (p) => (p in notes ? Promise.resolve(notes[p] ?? '') : Promise.reject(new Error('nf'))),
-  readBinary: (p) => Promise.resolve({ path: p, mime: 'image/png', data: btoa('PNG'), size: 3 }),
+  readBinary: (p) =>
+    Promise.resolve({ path: p, mime: 'image/png', data: btoa('PNG'), size: 3, hash: '' }),
 };
 
 const deps = (over: Partial<EmbedDeps> = {}): EmbedDeps => ({
@@ -180,4 +182,60 @@ describe('embeds', () => {
     );
     expect(el.textContent).toBe('Sketch');
   });
+});
+
+describe('an office document embedded in a note (ADR-0074)', () => {
+  const any: EmbedBackend = { ...backend, resolve: (_from, target) => Promise.resolve(target) };
+  const flags = { sheet: 'sheets', textdoc: 'documents', deck: 'decks', cad: 'cad' } as const;
+  const files = {
+    sheet: 'Data/Budget.xlsx',
+    textdoc: 'Docs/Report.docx',
+    deck: 'Talks/Intro.pptx',
+    cad: 'Plans/House.dxf',
+  } as const;
+
+  afterEach(() => useManaged.setState({ features: {} }));
+
+  for (const kind of ['sheet', 'textdoc', 'deck', 'cad'] as const) {
+    it(`shows a card that opens the ${kind} in a tab, with its flag on`, async () => {
+      useManaged.setState({ features: { [flags[kind]]: true } });
+      const el = document.createElement('div');
+      const openLink = vi.fn();
+      const readBinary = vi.fn((p: string) => any.readBinary(p));
+      await renderEmbedInto(
+        el,
+        spec(files[kind]),
+        deps({ backend: { ...any, readBinary }, openLink }),
+      );
+      const card = el.querySelector<HTMLButtonElement>('button.embed-card');
+      expect(card).not.toBeNull();
+      expect(card?.querySelector('svg')).not.toBeNull();
+      // the name is shown without its extension, then the kind
+      expect(card?.querySelector('.embed-card-name')?.textContent).toBe(
+        files[kind]
+          .split('/')
+          .pop()!
+          .replace(/\.\w+$/, ''),
+      );
+      expect(card?.querySelector('.embed-card-kind')?.textContent).toBeTruthy();
+      expect(el.querySelector('img, iframe, script, a')).toBeNull();
+      expect(readBinary).not.toHaveBeenCalled(); // nothing is loaded to draw it
+      card?.click();
+      expect(openLink).toHaveBeenCalledWith(
+        { target: files[kind], heading: '', block: '', alias: '', embed: false },
+        false,
+      );
+    });
+
+    it(`keeps the plain notice for a ${kind} with its flag off`, async () => {
+      useManaged.setState({
+        features: { sheets: false, documents: false, decks: false, cad: false },
+      });
+      const el = document.createElement('div');
+      await renderEmbedInto(el, spec(files[kind]), deps({ backend: any }));
+      expect(el.querySelector('button, .embed-card')).toBeNull();
+      expect(el.className).toContain('embed-other');
+      expect(el.textContent).toBe(files[kind]);
+    });
+  }
 });

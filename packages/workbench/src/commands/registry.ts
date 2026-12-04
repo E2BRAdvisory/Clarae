@@ -35,6 +35,9 @@ import { bookmarkCommands } from '../bookmarks/commands';
 import { workspaceCommands } from '../workspaces/commands';
 import { previewCommands } from '../preview/commands';
 import { terminalCommands } from '../terminal/commands';
+import { officeCommands } from '../office/commands';
+import { exportCommands } from '../office/exportCommands';
+import { deckCommands } from '../deck/commands';
 import { exportNoteHtml, exportNoteImage, exportNotePdf } from '../export/commands';
 import { displayPath } from '../embeds/media';
 import { startSlideshow } from '../slides/actions';
@@ -1077,7 +1080,14 @@ export const commands: Command[] = [
   },
 ];
 
-commands.push(...notesCommands, ...sceneCommands, ...toolCommands);
+commands.push(
+  ...notesCommands,
+  ...sceneCommands,
+  ...toolCommands,
+  ...officeCommands,
+  ...exportCommands,
+  ...deckCommands,
+);
 
 export const commandById = new Map(commands.map((c) => [c.id, c]));
 

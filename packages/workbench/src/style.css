@@ -995,6 +995,22 @@ button.icon[aria-pressed='true'] {
   align-content: center;
   gap: 12px;
 }
+.office-placeholder-name {
+  margin: 0;
+  font-size: 18px;
+}
+.office-placeholder-facts {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px 12px;
+  margin: 0;
+}
+.office-placeholder-facts dt {
+  color: var(--text-muted);
+}
+.office-placeholder-facts dd {
+  margin: 0;
+}
 .note-properties {
   border-bottom: 1px solid var(--border);
   padding: 4px 16px;
@@ -1442,6 +1458,48 @@ button.record.active {
 }
 .embed-missing {
   color: var(--danger);
+}
+/* the card of an embedded spreadsheet, document, slide deck or technical drawing (embeds/card.ts) */
+.embed-card-wrap {
+  display: block;
+  margin: 0.4em 0;
+}
+.embed-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+button.embed-card {
+  cursor: pointer;
+}
+button.embed-card:hover {
+  border-color: var(--accent);
+}
+button.embed-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.embed-card .svg-icon {
+  flex: none;
+  color: var(--accent);
+}
+.embed-card-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.embed-card-kind {
+  color: var(--text-muted);
+  font-size: 0.85em;
 }
 .embed-pdf-bar {
   display: flex;

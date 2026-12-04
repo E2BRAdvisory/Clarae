@@ -39,7 +39,7 @@ import { commandForEvent } from '../commands/registry';
 import { drawingFeatureOn } from '../state/managed';
 import { useSettings } from '../state/settings';
 import { defaultItemState, useDrawingSettings } from './settings';
-import { beginPrint, endPrint } from '../export/commands';
+import { beginPrint, endPrint } from '../export/print';
 import { ExportDialog, type ExportAction } from './export/ExportDialog';
 import {
   autoExportPlan,

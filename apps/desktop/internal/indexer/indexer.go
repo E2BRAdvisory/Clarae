@@ -23,6 +23,7 @@ import (
 	"clarae/apps/desktop/internal/canvas"
 	"clarae/apps/desktop/internal/drawing"
 	"clarae/apps/desktop/internal/links"
+	"clarae/apps/desktop/internal/officetext"
 	"clarae/apps/desktop/internal/parser"
 	"clarae/apps/desktop/internal/properties"
 	"clarae/apps/desktop/internal/vault"
@@ -592,7 +593,10 @@ func (ix *Indexer) knownRows(ctx context.Context, entries []vault.Entry) (map[st
 func (ix *Indexer) prepare(e vault.Entry, prev fileRow) (job, error) {
 	title := strings.TrimSuffix(e.Name, pathrules.Ext(e.Path))
 	parsed := e.Kind == syncproto.KindMarkdown || e.Kind == syncproto.KindExcalidraw || e.Kind == syncproto.KindCanvas
-	if !parsed || e.Size > maxParseBytes {
+	// A spreadsheet, a document, a presentation or a CAD drawing is an attachment (KindOther)
+	// whose text is searchable (ADR-0074 §9).
+	office := !parsed && e.Kind == syncproto.KindOther && officetext.Supported(pathrules.Ext(e.Path))
+	if (!parsed && !office) || e.Size > maxParseBytes {
 		// Streamed, never loaded: an attachment, or a text file too large to parse.
 		hash, _, err := ix.fs.HashFile(e.Path)
 		if err != nil {
@@ -601,10 +605,13 @@ func (ix *Indexer) prepare(e vault.Entry, prev fileRow) (job, error) {
 		if prev.hash == hash {
 			return job{e: e, touch: true}, nil // touched but identical
 		}
-		if parsed {
+		if parsed || office {
 			ix.logOversize(e)
 		}
 		return job{e: e, hash: hash, title: title}, nil
+	}
+	if office {
+		return ix.prepareOffice(e, prev, title)
 	}
 	if e.Kind != syncproto.KindMarkdown {
 		return ix.prepareStructured(e, prev, title)
@@ -626,7 +633,12 @@ func (ix *Indexer) prepare(e vault.Entry, prev fileRow) (job, error) {
 
 // logOversize reports a file indexed by name only (see maxParseBytes).
 func (ix *Indexer) logOversize(e vault.Entry) {
-	ix.logger.Warn().Str("path", e.Path).Int64("size", e.Size).Int64("limit", maxParseBytes).
+	// Office documents above the cap are common (a presentation with pictures): not worth a warning.
+	lvl := ix.logger.Warn()
+	if e.Kind == syncproto.KindOther {
+		lvl = ix.logger.Debug()
+	}
+	lvl.Str("path", e.Path).Int64("size", e.Size).Int64("limit", maxParseBytes).
 		Msg("file too large to index its content: indexed by name only")
 }
 
@@ -665,6 +677,32 @@ func (ix *Indexer) prepareStructured(e vault.Entry, prev fileRow, title string) 
 	}
 	doc := parser.Document{Title: title, Links: found, WordCount: len(strings.Fields(text))}
 	return job{e: e, hash: content.Hash, title: title, doc: &doc, body: text}, nil
+}
+
+// prepareOffice handles a .xlsx, .docx, .pptx or .dxf: its text is searchable, it has no links.
+// A file that cannot be read stays listed (and searchable by name) with a warning, never blocks
+// the pass.
+func (ix *Indexer) prepareOffice(e vault.Entry, prev fileRow, title string) (job, error) {
+	content, err := ix.fs.ReadFile(e.Path)
+	if err != nil {
+		return job{}, err
+	}
+	if prev.hash == content.Hash {
+		return job{e: e, touch: true}, nil
+	}
+	if content.Size > maxParseBytes { // grown since the stat
+		ix.logOversize(e)
+		return job{e: e, hash: content.Hash, title: title}, nil
+	}
+	res, perr := officetext.Extract(pathrules.Ext(e.Path), content.Data)
+	if perr != nil {
+		ix.logger.Warn().Err(perr).Str("path", e.Path).Msg("document not indexed")
+	}
+	for _, w := range res.Warnings {
+		ix.logger.Warn().Str("path", e.Path).Msg("document: " + w)
+	}
+	doc := parser.Document{Title: title, WordCount: len(strings.Fields(res.Text))}
+	return job{e: e, hash: content.Hash, title: title, doc: &doc, body: res.Text}, nil
 }
 
 // applyBatch writes the jobs in one transaction. If the batch fails as a whole

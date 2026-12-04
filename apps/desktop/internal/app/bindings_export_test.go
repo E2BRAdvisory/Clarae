@@ -105,6 +105,10 @@ func TestDecodeExportValidatesContent(t *testing.T) {
 		{"pptx without presentation part", pptxMIME, pptxB64(t, "[Content_Types].xml"), false},
 		{"pptx without content types", pptxMIME, pptxB64(t, "ppt/presentation.xml"), false},
 		{"pptx that is not a zip", pptxMIME, svg("PK not really"), false},
+		{"csv", "text/csv", svg("a,b\n1,2\n"), true},
+		{"csv with invalid UTF-8", "text/csv", svg("a,\xff\n"), false},
+		{"markdown", "text/markdown", svg("# Title\n\ntext"), true},
+		{"markdown with invalid UTF-8", "text/markdown", svg("\xc3\x28"), false},
 		{"empty", "image/png", "", false},
 		{"not base64", "image/png", "!!!", false},
 	}
