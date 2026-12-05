@@ -141,4 +141,22 @@ describe('Viewport', () => {
     await vi.advanceTimersByTimeAsync(SETTLE_MS * 2);
     expect(queries).toHaveLength(0);
   });
+
+  it('zooms to a window and back to the previous view', async () => {
+    const v = make();
+    v.setView({ cx: 0, cy: 0, ppu: 1 });
+    await v.queryNow();
+    v.zoomToBox({ minX: 0, minY: 0, maxX: 10, maxY: 10 });
+    expect(v.view.ppu).toBeGreaterThan(30);
+    expect(v.previous()).toBe(true);
+    expect(v.view).toEqual({ cx: 0, cy: 0, ppu: 1 });
+    expect(v.previous()).toBe(false);
+    v.dispose();
+  });
+
+  it('cannot make a PNG without a canvas context', () => {
+    const v = make();
+    expect(() => v.exportPNG()).toThrow(/png-unavailable/);
+    v.dispose();
+  });
 });

@@ -31,6 +31,7 @@ import { Scene } from './scene';
 export const SETTLE_MS = 140;
 /** Above this many primitives a gesture transforms the last bitmap instead of repainting. */
 export const BITMAP_THRESHOLD = 8000;
+const MAX_HISTORY = 30;
 
 export interface ViewportQuery {
   minX: number;
@@ -82,6 +83,9 @@ export class Viewport {
   /** The first query has been asked for: before it, a resize must not start one (the view is not set). */
   private started = false;
   private observers: (() => void)[] = [];
+  /** The views before the last jumps (zoom previous); a pan or zoom gesture is one step. */
+  private history: View[] = [];
+  private restoring = false;
 
   constructor(
     base: HTMLCanvasElement,
@@ -137,6 +141,50 @@ export class Viewport {
     this.moveTo(fitBox(this.scene.extents, this.size));
   }
 
+  /** "Zoom window": the box fills the canvas. */
+  zoomToBox(b: { minX: number; minY: number; maxX: number; maxY: number }): void {
+    this.moveTo(fitBox({ valid: true, ...b }, this.size, 0.02));
+  }
+
+  /** "Zoom previous": the view before the last gesture; false when there is none. */
+  previous(): boolean {
+    const v = this.history.pop();
+    if (!v) return false;
+    this.restoring = true;
+    try {
+      this.moveTo(v);
+    } finally {
+      this.restoring = false;
+    }
+    return true;
+  }
+
+  /**
+   * The picture of what is on the canvas (the drawing, not the grid, the selection or the marks) as
+   * base64 PNG on the theme's background. Throws when the canvas cannot draw (no 2D context).
+   */
+  exportPNG(): string {
+    const c = document.createElement('canvas');
+    c.width = this.base.width;
+    c.height = this.base.height;
+    const ctx = ctxOf(c);
+    if (!ctx) throw new Error('png-unavailable: the canvas cannot draw');
+    const theme = this.currentTheme();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, this.size.w, this.size.h);
+    paintPrims(
+      ctx,
+      bucket(this.scene.prims.values()),
+      this.scene.styles,
+      this.view,
+      this.size,
+      theme,
+    );
+    const url = c.toDataURL('image/png');
+    return url.slice(url.indexOf(',') + 1);
+  }
+
   setGrid(on: boolean): void {
     this.gridOn = on;
     this.baseDirty = true;
@@ -159,6 +207,10 @@ export class Viewport {
 
   private moveTo(v: View): void {
     if (sameView(v, this.view)) return;
+    if (!this.moving && !this.restoring && this.started) {
+      this.history.push(this.view);
+      if (this.history.length > MAX_HISTORY) this.history.shift();
+    }
     if (!this.moving && this.scene.count() > BITMAP_THRESHOLD) this.takeSnapshot();
     this.moving = true;
     this.view = v;

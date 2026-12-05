@@ -10,6 +10,7 @@ import { api } from '../app/api';
 import type { CadModel } from '../app/api';
 import { useNoteDocument, type NoteDocument, type SaveState } from '../editor/useNoteDocument';
 import { errorMessage } from '../util/errors';
+import { InFlight, useEngineSession } from '../office/useEngineSession';
 import { registerNoteFlusher, reportFlush } from '../workspaces/flush';
 
 /** Closes a session; a close that fails (the session is gone, the core restarted) is not worth telling. */
@@ -73,7 +74,6 @@ export function useCadSession(vaultId: string, path: string): CadSession {
   useEffect(() => {
     docRef.current = doc;
   });
-  const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const idRef = useRef('');
@@ -81,7 +81,7 @@ export function useCadSession(vaultId: string, path: string): CadSession {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const running = useRef<Promise<void> | null>(null);
   /** Ops sent to the engine and not answered yet: closing waits for them, they are edits too. */
-  const ops = useRef(new Set<Promise<unknown>>());
+  const ops = useRef(new InFlight());
   /** Bumped by every edit, so a serialization knows whether more was drawn while it ran. */
   const editSeq = useRef(0);
   /** Bumped when the drawing is reloaded from disk: what was serialized before is not wanted. */
@@ -102,7 +102,7 @@ export function useCadSession(vaultId: string, path: string): CadSession {
   const commit = useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
     for (;;) {
-      if (ops.current.size) await Promise.allSettled([...ops.current]);
+      if (ops.current.size) await ops.current.idle();
       else if (running.current) await running.current;
       else break;
     }
@@ -146,52 +146,51 @@ export function useCadSession(vaultId: string, path: string): CadSession {
     timer.current = setTimeout(() => void commit(), SERIALIZE_DEBOUNCE_MS);
   }, [commit]);
 
-  // Opens the session whenever the text was (re)loaded from disk.
+  // Opens the session whenever the text was (re)loaded from disk, and closes it after the edits not
+  // serialized yet (or ops not answered) have gone to the document.
   const { status, version } = doc;
-  useEffect(() => {
-    if (status !== 'ready') return;
-    let cancelled = false;
-    let opened = '';
-    void (async () => {
-      try {
-        const text = docRef.current.content;
-        let fromBytes = false;
-        let res;
-        if (looksUnreadableAsText(text)) {
-          const bin = await api.vault.readBinary(vaultId, path);
-          res = await api.cad.openData(bin.data);
-          fromBytes = true;
-        } else {
-          res = await api.cad.open(text);
-        }
-        if (cancelled) return void closeQuietly(res.sessionId);
-        opened = res.sessionId;
-        idRef.current = opened;
-        textRef.current = text;
-        mark(false);
-        setError('');
-        setSession({ id: opened, info: res, fromBytes });
-      } catch (e) {
-        if (!cancelled) {
-          idRef.current = '';
-          setSession(null);
-          setError(errorMessage(e));
-        }
+  const openedText = useRef('');
+  const engine = useEngineSession<Session>({
+    ready: status === 'ready',
+    version,
+    key: vaultId + '\0' + path,
+    open: async () => {
+      const text = docRef.current.content;
+      openedText.current = text;
+      let fromBytes = false;
+      let res;
+      if (looksUnreadableAsText(text)) {
+        const bin = await api.vault.readBinary(vaultId, path);
+        res = await api.cad.openData(bin.data);
+        fromBytes = true;
+      } else {
+        res = await api.cad.open(text);
       }
-    })();
-    return () => {
-      cancelled = true;
-      if (!opened) return;
-      const id = opened;
-      void (async () => {
-        // closing the tab with edits not serialized (or ops not answered): they go to the
-        // document first; the session is still the current one while that is awaited
-        if (idRef.current === id) await commit();
-        if (idRef.current === id) idRef.current = '';
-        await closeQuietly(id);
-      })();
-    };
-  }, [status, version, vaultId, path, mark, commit]);
+      return { id: res.sessionId, value: { id: res.sessionId, info: res, fromBytes } };
+    },
+    beforeClose: async (id) => {
+      // the session is still the current one while that is awaited
+      if (idRef.current === id) await commit();
+      if (idRef.current === id) idRef.current = '';
+    },
+    onOpened: (o) => {
+      idRef.current = o.id;
+      textRef.current = openedText.current;
+      mark(false);
+      setError('');
+    },
+    onFailed: (e) => {
+      idRef.current = '';
+      setError(errorMessage(e));
+    },
+    close: closeQuietly,
+  });
+  const { setValue } = engine;
+  const session = engine.value;
+  const setInfo = useCallback(
+    (update: (i: Info) => Info) => setValue((s) => ({ ...s, info: update(s.info) })),
+    [setValue],
+  );
 
   const run = useCallback(
     async (f: (id: string) => Promise<Patch>): Promise<Patch> => {
@@ -201,15 +200,10 @@ export function useCadSession(vaultId: string, path: string): CadSession {
       // optimistic: the op may be answered after the tab was closed, and must not be lost then
       dirtyNow();
       const call = f(id);
-      const tracked = call.then(
-        () => undefined,
-        () => undefined,
-      );
-      ops.current.add(tracked);
+      void ops.current.track(call);
       try {
         return await call;
       } finally {
-        ops.current.delete(tracked);
         if (generation.current === gen) schedule();
       }
     },
@@ -244,10 +238,6 @@ export function useCadSession(vaultId: string, path: string): CadSession {
     await commit();
     return docRef.current.keepBoth();
   }, [commit]);
-
-  const setInfo = useCallback((update: (i: Info) => Info) => {
-    setSession((s) => (s ? { ...s, info: update(s.info) } : s));
-  }, []);
 
   // Let "load workspace", closing the vault and quitting write the drawing too: its edits live in the
   // engine until serialized, which the document's own flusher does not know.

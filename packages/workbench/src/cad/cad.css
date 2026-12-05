@@ -240,3 +240,277 @@
   padding: 1px 4px;
   font-size: 10px;
 }
+
+/* The third wave (M45): the hatch editor, the palette of blocks and the sections of the properties. */
+.cad-hatch-editor {
+  display: flex;
+  flex-direction: column;
+}
+.cad-patterns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 4px;
+}
+.cad-pattern,
+.cad-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.cad-pattern:hover:not(:disabled),
+.cad-block:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.cad-pattern.on,
+.cad-block.on {
+  background: var(--bg-active);
+  border-color: var(--accent);
+}
+.cad-pattern:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cad-pattern:focus-visible,
+.cad-block:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cad-swatch {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.cad-pattern-name,
+.cad-block-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cad-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cad-block {
+  width: 100%;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+}
+.cad-block-meta {
+  font-size: 11px;
+}
+.cad-number,
+.cad-text-field,
+.cad-dim-style {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.cad-dim-style {
+  width: auto;
+  max-width: 140px;
+}
+.cad-number:focus-visible,
+.cad-text-field:focus-visible,
+.cad-dim-style:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cad-prop-section {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.cad-prop-section h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Layouts, plot and constraints (ADR-0084, ADR-0085). */
+.cad-canvas .cad-layout-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--bg-secondary);
+}
+.cad-layout-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: default;
+  touch-action: none;
+}
+.cad-layout-canvas.drawing {
+  cursor: crosshair;
+}
+.cad-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.cad-tablist {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.cad-tab {
+  padding: 3px 12px;
+  border: 1px solid transparent;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cad-tab:hover {
+  background: var(--bg-hover);
+}
+.cad-tab.active {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+.cad-tab:focus-visible,
+.cad-tab-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cad-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cad-row > .cad-field {
+  flex: 1;
+  min-width: 64px;
+}
+.cad-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.cad-hint {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.cad-small-btn.danger {
+  color: var(--danger);
+}
+.cad-vp-layer {
+  flex: none;
+  margin: 0;
+}
+.cad-dialog {
+  min-width: min(760px, 92vw);
+}
+.cad-dialog-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.cad-dialog-fields {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+.cad-fieldset {
+  margin: 0 0 8px;
+  padding: 4px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cad-fieldset legend {
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.cad-preview {
+  flex: 1 1 200px;
+  max-width: 280px;
+  max-height: 260px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.cad-preview-paper {
+  fill: var(--bg);
+  stroke: var(--border);
+  stroke-width: 0.5;
+}
+.cad-preview-margin {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 0.5;
+  stroke-dasharray: 3 3;
+}
+.cad-preview-viewport {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+.cad-constraints {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cad-constraints li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+.cad-constraints li.picked {
+  background: var(--bg-active);
+}
+.cad-constraints .cad-number {
+  width: 64px;
+  flex: none;
+}
+.cad-con-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.cad-con-state {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.cad-con-state.conflict,
+.cad-con-state.orphan,
+.cad-con-state.over-limit {
+  color: var(--danger);
+}

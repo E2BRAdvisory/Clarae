@@ -6,6 +6,8 @@ import {
   gridStep,
   niceStep,
   orthoPoint,
+  polarPoint,
+  POLAR_STEPS,
   panBy,
   rotationAbout,
   scaleAbout,
@@ -126,5 +128,33 @@ describe('colors', () => {
     expect(styleColor({ color: 0xff0000, aci: 1, weight: 0 }, theme)).toBe('#ff0000');
     expect(styleColor({ color: 0x0000ff, aci: 0, weight: 0 }, theme)).toBe('#0000ff');
     expect(styleColor(undefined, theme)).toBe('FG');
+  });
+});
+
+describe('polar tracking', () => {
+  it('puts a point on the nearest ray of the increment when it is close to one', () => {
+    const p = polarPoint({ x: 0, y: 0 }, { x: 10, y: 0.5 }, 45);
+    expect(p.y).toBeCloseTo(0);
+    expect(p.x).toBeCloseTo(Math.hypot(10, 0.5));
+    const q = polarPoint({ x: 0, y: 0 }, { x: 10, y: 9 }, 45);
+    expect(q.x).toBeCloseTo(q.y);
+  });
+  it('leaves a point away from every ray alone', () => {
+    const p = { x: 10, y: 3 };
+    expect(polarPoint({ x: 0, y: 0 }, p, 45)).toBe(p);
+    expect(polarPoint({ x: 1, y: 1 }, { x: 1, y: 1 }, 45)).toEqual({ x: 1, y: 1 });
+  });
+  it('offers 15, 30, 45 and 90 degrees', () => {
+    expect([...POLAR_STEPS]).toEqual([15, 30, 45, 90]);
+  });
+});
+
+describe('xformPrim by a reflection', () => {
+  it('reflects an arc across the x axis: the sweep runs the other way', () => {
+    const m = { a: 1, b: 0, c: 0, d: -1, e: 0, f: 0 };
+    const arc = { id: '', hash: 0, kind: 'arc', pts: [0, 0, 1, 0.5, 1.5], style: 0 } as Prim;
+    const r = xformPrim(arc, m);
+    expect(r.pts[3]).toBeCloseTo(-1.5);
+    expect(r.pts[4]).toBeCloseTo(-0.5);
   });
 });

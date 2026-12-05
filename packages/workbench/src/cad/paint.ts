@@ -14,6 +14,7 @@ import {
   type Theme,
   type View,
 } from './geometry';
+import type { ConstraintMark } from './constraints';
 import type { Shape } from './tools';
 
 type Prim = CadModel.RenderPrimitive;
@@ -243,9 +244,13 @@ export interface OverlayState {
   /** Selected but not editable (an extruded entity): shown apart. */
   locked: Set<string>;
   preview: Shape[];
-  snap: { x: number; y: number; kind: string } | null;
+  snap: { x: number; y: number; kind: string; label?: string } | null;
+  /** The grips of the selection (drawing units); hot is the one being dragged. */
+  grips: { x: number; y: number; hot?: boolean; locked?: boolean }[];
   /** The selection rectangle, in drawing units; crossing is dashed. */
   box: { a: Pt; b: Pt; crossing: boolean } | null;
+  /** The signs of the constraints (ADR-0085), at drawing points; empty when they are hidden. */
+  marks: ConstraintMark[];
 }
 
 export const emptyOverlay = (): OverlayState => ({
@@ -253,7 +258,9 @@ export const emptyOverlay = (): OverlayState => ({
   locked: new Set(),
   preview: [],
   snap: null,
+  grips: [],
   box: null,
+  marks: [],
 });
 
 function strokeSet(
@@ -307,38 +314,165 @@ function shapeToPrims(sh: Shape): Prim[] {
 
 const SNAP_PX = 6;
 
+/** The marker of each kind of snap, in the shapes AutoCAD users know; the label says it in words. */
 function paintSnap(
   ctx: CanvasRenderingContext2D,
   v: View,
   s: Size,
-  snap: { x: number; y: number; kind: string },
+  snap: { x: number; y: number; kind: string; label?: string },
   color: string,
+  text: string,
 ): void {
   const p = toScreen(v, s, snap);
+  const r = SNAP_PX;
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.setLineDash([]);
   ctx.beginPath();
   switch (snap.kind) {
     case 'midpoint':
-      ctx.moveTo(p.x, p.y - SNAP_PX);
-      ctx.lineTo(p.x + SNAP_PX, p.y + SNAP_PX);
-      ctx.lineTo(p.x - SNAP_PX, p.y + SNAP_PX);
+      ctx.moveTo(p.x, p.y - r);
+      ctx.lineTo(p.x + r, p.y + r);
+      ctx.lineTo(p.x - r, p.y + r);
       ctx.closePath();
       break;
     case 'center':
-      ctx.arc(p.x, p.y, SNAP_PX, 0, TAU);
+      ctx.arc(p.x, p.y, r, 0, TAU);
+      break;
+    case 'quadrant':
+      ctx.moveTo(p.x, p.y - r);
+      ctx.lineTo(p.x + r, p.y);
+      ctx.lineTo(p.x, p.y + r);
+      ctx.lineTo(p.x - r, p.y);
+      ctx.closePath();
       break;
     case 'intersection':
-      ctx.moveTo(p.x - SNAP_PX, p.y - SNAP_PX);
-      ctx.lineTo(p.x + SNAP_PX, p.y + SNAP_PX);
-      ctx.moveTo(p.x + SNAP_PX, p.y - SNAP_PX);
-      ctx.lineTo(p.x - SNAP_PX, p.y + SNAP_PX);
+      ctx.moveTo(p.x - r, p.y - r);
+      ctx.lineTo(p.x + r, p.y + r);
+      ctx.moveTo(p.x + r, p.y - r);
+      ctx.lineTo(p.x - r, p.y + r);
+      break;
+    case 'perpendicular':
+      // the right angle
+      ctx.moveTo(p.x - r, p.y - r);
+      ctx.lineTo(p.x - r, p.y + r);
+      ctx.lineTo(p.x + r, p.y + r);
+      ctx.moveTo(p.x - r, p.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.lineTo(p.x, p.y + r);
+      break;
+    case 'tangent':
+      // a circle with its tangent
+      ctx.arc(p.x, p.y, r - 1, 0, TAU);
+      ctx.moveTo(p.x - r - 2, p.y - r - 1);
+      ctx.lineTo(p.x + r + 2, p.y - r - 1);
+      break;
+    case 'node':
+      ctx.arc(p.x, p.y, r, 0, TAU);
+      ctx.moveTo(p.x - r, p.y - r);
+      ctx.lineTo(p.x + r, p.y + r);
+      ctx.moveTo(p.x + r, p.y - r);
+      ctx.lineTo(p.x - r, p.y + r);
+      break;
+    case 'insertion':
+      // two squares, one on the other
+      ctx.rect(p.x - r, p.y - r, r, r);
+      ctx.rect(p.x, p.y, r, r);
+      break;
+    case 'extension':
+      // a plus with a dashed tail
+      ctx.moveTo(p.x - r, p.y);
+      ctx.lineTo(p.x + r, p.y);
+      ctx.moveTo(p.x, p.y - r);
+      ctx.lineTo(p.x, p.y + r);
+      break;
+    case 'parallel':
+      ctx.moveTo(p.x - r, p.y + 2);
+      ctx.lineTo(p.x + r, p.y - r);
+      ctx.moveTo(p.x - r, p.y + r);
+      ctx.lineTo(p.x + r, p.y - 2);
       break;
     default:
-      ctx.rect(p.x - SNAP_PX, p.y - SNAP_PX, SNAP_PX * 2, SNAP_PX * 2);
+      ctx.rect(p.x - r, p.y - r, r * 2, r * 2);
   }
   ctx.stroke();
+  if (snap.label) {
+    ctx.fillStyle = text;
+    ctx.font = '11px sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText(snap.label, p.x + r + 4, p.y + r + 2);
+  }
+}
+
+const MARK_PAD = 3;
+const MARK_GAP = 2;
+
+/**
+ * The signs of the constraints: a small label with the glyph or the number near the geometry it ties. Signs
+ * that fall on the same spot are set side by side; those outside the canvas are not painted.
+ */
+function paintMarks(
+  ctx: CanvasRenderingContext2D,
+  v: View,
+  s: Size,
+  marks: readonly ConstraintMark[],
+  theme: Theme,
+): void {
+  if (!marks.length) return;
+  ctx.font = '11px sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
+  const used = new Map<string, number>();
+  for (const m of marks) {
+    const p = toScreen(v, s, m);
+    if (p.x < -40 || p.y < -20 || p.x > s.w + 40 || p.y > s.h + 20) continue;
+    const key = Math.round(p.x / 8) + ',' + Math.round(p.y / 8);
+    const used0 = used.get(key) ?? 0;
+    const w = ctx.measureText(m.text).width + MARK_PAD * 2;
+    used.set(key, used0 + w + MARK_GAP);
+    const x = p.x + 6 + used0;
+    const y = p.y - 12;
+    const color =
+      m.tone === 'danger' ? theme.danger : m.tone === 'muted' ? theme.muted : theme.accent;
+    ctx.fillStyle = theme.bg;
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(x, y - 7, w, 14);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.strokeRect(x + 0.5, y - 6.5, w - 1, 13);
+    ctx.fillStyle = m.tone === 'normal' ? theme.fg : color;
+    ctx.fillText(m.text, x + MARK_PAD, y + 0.5);
+  }
+}
+
+const GRIP_HALF = 4;
+
+/** The grips of the selection: small filled squares; the hot one is solid and larger, a locked one hollow. */
+function paintGrips(
+  ctx: CanvasRenderingContext2D,
+  v: View,
+  s: Size,
+  grips: OverlayState['grips'],
+  theme: Theme,
+): void {
+  for (const g of grips) {
+    const p = toScreen(v, s, g);
+    const h = g.hot ? GRIP_HALF + 2 : GRIP_HALF;
+    ctx.beginPath();
+    ctx.rect(p.x - h, p.y - h, h * 2, h * 2);
+    ctx.lineWidth = 1.5;
+    if (g.locked) {
+      ctx.strokeStyle = theme.danger;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = g.hot ? theme.danger : theme.accent;
+      ctx.fill();
+      ctx.strokeStyle = theme.bg;
+      ctx.stroke();
+    }
+  }
 }
 
 /** Paints the overlay: selection, rubber band, ghosts of a transform, snap marker, selection box. */
@@ -387,5 +521,7 @@ export function paintOverlay(
     ctx.strokeRect(x + 0.5, y + 0.5, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
     ctx.setLineDash([]);
   }
-  if (o.snap) paintSnap(ctx, v, s, o.snap, theme.accent);
+  paintMarks(ctx, v, s, o.marks, theme);
+  paintGrips(ctx, v, s, o.grips, theme);
+  if (o.snap) paintSnap(ctx, v, s, o.snap, theme.accent, theme.fg);
 }

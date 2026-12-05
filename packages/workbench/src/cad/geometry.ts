@@ -131,6 +131,29 @@ export function orthoPoint(anchor: Pt, p: Pt): Pt {
     : { x: anchor.x, y: p.y };
 }
 
+/** The polar increments the status bar offers, in degrees. */
+export const POLAR_STEPS = [15, 30, 45, 90] as const;
+
+/**
+ * Polar tracking: when the direction from the anchor is within a few degrees of a multiple of the
+ * increment, the point goes onto that ray (at the same distance). Otherwise it is returned as it is.
+ */
+export function polarPoint(
+  anchor: Pt,
+  p: Pt,
+  stepDeg: number,
+  tolDeg = Math.min(5, stepDeg / 4),
+): Pt {
+  const d = distance(anchor, p);
+  if (d === 0 || !(stepDeg > 0)) return p;
+  const a = angleDeg(anchor, p);
+  const k = Math.round(a / stepDeg);
+  const snapped = k * stepDeg;
+  if (Math.abs(a - snapped) > tolDeg) return p;
+  const r = (snapped * Math.PI) / 180;
+  return { x: anchor.x + d * Math.cos(r), y: anchor.y + d * Math.sin(r) };
+}
+
 // ---- similarity transforms (move, rotate, scale: what the tools preview) ----
 
 /** x' = a x + c y + e, y' = b x + d y + f; only similarities are built here. */
@@ -179,13 +202,17 @@ export const applyAffine = (m: Affine, p: Pt): Pt => ({
 export function xformPrim(p: Prim, m: Affine): Prim {
   const s = Math.hypot(m.a, m.b);
   const th = Math.atan2(m.b, m.a);
+  // a reflection (MIRROR): angles are taken about the axis, and an arc runs the other way round
+  const flip = m.a * m.d - m.b * m.c < 0;
   const q = p.pts;
   const at = (i: number): Pt => applyAffine(m, { x: q[i] ?? 0, y: q[i + 1] ?? 0 });
   let pts: number[];
   switch (p.kind) {
     case 'arc': {
       const c = at(0);
-      pts = [c.x, c.y, (q[2] ?? 0) * s, (q[3] ?? 0) + th, (q[4] ?? 0) + th];
+      pts = flip
+        ? [c.x, c.y, (q[2] ?? 0) * s, th - (q[4] ?? 0), th - (q[3] ?? 0)]
+        : [c.x, c.y, (q[2] ?? 0) * s, (q[3] ?? 0) + th, (q[4] ?? 0) + th];
       break;
     }
     case 'circle': {
@@ -195,7 +222,9 @@ export function xformPrim(p: Prim, m: Affine): Prim {
     }
     case 'ellipse': {
       const c = at(0);
-      pts = [c.x, c.y, (q[2] ?? 0) * s, (q[3] ?? 0) * s, (q[4] ?? 0) + th, q[5] ?? 0, q[6] ?? 0];
+      pts = flip
+        ? [c.x, c.y, (q[2] ?? 0) * s, (q[3] ?? 0) * s, th - (q[4] ?? 0), -(q[6] ?? 0), -(q[5] ?? 0)]
+        : [c.x, c.y, (q[2] ?? 0) * s, (q[3] ?? 0) * s, (q[4] ?? 0) + th, q[5] ?? 0, q[6] ?? 0];
       break;
     }
     case 'text': {

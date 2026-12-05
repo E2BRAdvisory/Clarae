@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { api, linkInfo } from '../app/api';
 import type { CadModel } from '../app/api';
 import { initI18n } from '../i18n';
+import { installHotkeys } from '../test/hotkeys';
 import { installWailsMock, type WailsMock } from '../test/wails-mock';
 import { useSync } from '../state/sync';
+import { useAppStore } from '../state/store';
+import { emptyLayout } from '../workspace/layout';
 import { encodeBase64 } from '../util/base64';
 import { flushAllNotes } from '../workspaces/flush';
 import { CadView } from './CadView';
@@ -78,7 +81,16 @@ function engine(opts: { open?: unknown } = {}) {
     undo: vi.spyOn(api.cad, 'undo').mockResolvedValue(patch({ canUndo: false, canRedo: true })),
     redo: vi.spyOn(api.cad, 'redo').mockResolvedValue(patch()),
     serialize: vi.spyOn(api.cad, 'serialize').mockResolvedValue('EDITED DXF'),
-    snap: vi.spyOn(api.cad, 'snap').mockResolvedValue({ found: false, x: 0, y: 0 }),
+    snapWith: vi
+      .spyOn(api.cad, 'snapWith')
+      .mockResolvedValue({ found: false, x: 0, y: 0 } as unknown as CadModel.SnapResult),
+    grips: vi.spyOn(api.cad, 'grips').mockResolvedValue([]),
+    measure: vi
+      .spyOn(api.cad, 'measure')
+      .mockResolvedValue({ kind: 'dist', distance: 5, dx: 3, dy: 4, angle: 53.13 } as never),
+    construct: vi
+      .spyOn(api.cad, 'construct')
+      .mockResolvedValue({ shapes: [{ type: 'circle', pts: [1, 2, 3] }] } as never),
     pick: vi.spyOn(api.cad, 'pick').mockResolvedValue([{ id: 'L1', distance: 0 }] as never),
     selectBox: vi.spyOn(api.cad, 'selectBox').mockResolvedValue(['L1']),
     describe: vi.spyOn(api.cad, 'describe').mockResolvedValue([
@@ -119,11 +131,17 @@ const type = (text: string) => {
 };
 const disk = (): string => mock.vaults.get(vaultId)?.files.get(PATH) ?? '';
 
+let offKeys = (): void => undefined;
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  // the generic undo and redo (office:undo, office:redo) reach the drawing of the active tab
+  offKeys = installHotkeys();
+  useAppStore.setState({ layout: emptyLayout() });
+  useAppStore.getState().openNote(PATH);
 });
 afterEach(() => {
   cleanup();
+  offKeys();
   vi.restoreAllMocks();
 });
 
@@ -207,16 +225,40 @@ describe('CadView', () => {
     await setup();
     const e = engine();
     await mount();
+    e.redo.mockResolvedValue(patch({ canRedo: true }));
     const root = screen.getByTestId('cad-view');
+    // something to undo: the commands are enabled by what the engine said last (canUndo, canRedo)
+    type('L');
+    type('0,0');
+    type('10,0');
+    await waitFor(() => expect(e.apply).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    type('');
     type('L');
     fireEvent.keyDown(root, { key: 'Escape' });
     expect(screen.getByText('Command:')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled(), {
+      timeout: 5000,
+    });
     fireEvent.keyDown(root, { key: 'z', ctrlKey: true });
-    await waitFor(() => expect(e.undo).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(e.undo).toHaveBeenCalledTimes(1), { timeout: 5000 });
     fireEvent.keyDown(root, { key: 'y', ctrlKey: true });
-    await waitFor(() => expect(e.redo).toHaveBeenCalledTimes(1));
-    fireEvent.keyDown(root, { key: 'z', metaKey: true, shiftKey: true });
-    await waitFor(() => expect(e.redo).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(e.redo).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Redo' })).toBeEnabled(), {
+      timeout: 5000,
+    });
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(e.redo).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  });
+
+  it('Ctrl+Z cancels a tool in progress even when there is nothing to undo', async () => {
+    await setup();
+    const e = engine();
+    await mount();
+    type('L');
+    expect(screen.getByText('LINE: first point')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('cad-view'), { key: 'z', ctrlKey: true });
+    expect(screen.getByText('Command:')).toBeInTheDocument();
+    expect(e.undo).not.toHaveBeenCalled();
   });
 
   it('selects by click, describes it, and erases it with Delete', async () => {
@@ -287,7 +329,7 @@ describe('CadView', () => {
     await mount();
     expect(screen.getByTestId('cad-readonly')).toHaveTextContent(/3D solids/);
     expect(screen.getByRole('button', { name: /Download|Open with/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Line/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Line$/ })).toBeDisabled();
     type('L');
     expect(screen.getByText('The drawing is read-only.')).toBeInTheDocument();
     fireEvent.keyDown(screen.getByTestId('cad-view'), { key: 'z', ctrlKey: true });
@@ -447,24 +489,54 @@ describe('CadView', () => {
     const grid = screen.getByRole('button', { name: /^Grid/ });
     fireEvent.keyDown(root, { key: 'F7' });
     expect(grid).toHaveAttribute('aria-pressed', 'false');
-    const snapBtn = screen.getByRole('button', { name: /^Snap/ });
+    const snapBtn = screen.getByRole('button', { name: 'Snap' });
     fireEvent.keyDown(root, { key: 'F3' });
     expect(snapBtn).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: 'End' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Snap modes/ })).toBeDisabled();
+    // ortho and polar tracking exclude each other
+    const polar = screen.getByRole('button', { name: /^Polar/ });
+    fireEvent.keyDown(root, { key: 'F10' });
+    expect(polar).toHaveAttribute('aria-pressed', 'true');
+    expect(ortho).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(root, { key: 'F8' });
+    expect(ortho).toHaveAttribute('aria-pressed', 'true');
+    expect(polar).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('turns snap modes on from the menu of the status bar', async () => {
+    await setup();
+    const e = engine();
+    e.snapWith.mockResolvedValue({ found: false, x: 0, y: 0 } as unknown as CadModel.SnapResult);
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: /^Snap modes/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Quadrant' }));
+    type('L');
+    const canvas = screen.getByRole('img', { name: 'Technical drawing' });
+    fireEvent.pointerDown(canvas, { button: 0 });
+    fireEvent.pointerUp(canvas, { button: 0 });
+    await waitFor(() => expect(e.snapWith).toHaveBeenCalled());
+    const req = e.snapWith.mock.calls[0]?.[1] as { modes: string[] };
+    expect(req.modes).toContain('quadrant');
   });
 
   it('uses object snap for the points of a tool', async () => {
     await setup();
     const e = engine();
-    e.snap.mockResolvedValue({ found: true, x: 7, y: 8, kind: 'endpoint', id: 'L1' });
+    e.snapWith.mockResolvedValue({
+      found: true,
+      x: 7,
+      y: 8,
+      kind: 'endpoint',
+      id: 'L1',
+    } as unknown as CadModel.SnapResult);
     await mount();
     type('C');
     const canvas = screen.getByRole('img', { name: 'Technical drawing' });
     fireEvent.pointerDown(canvas, { button: 0 });
     fireEvent.pointerUp(canvas, { button: 0 });
-    await waitFor(() => expect(e.snap).toHaveBeenCalled());
-    const call = e.snap.mock.calls[0] as unknown[];
-    expect(call[3]).toEqual(['endpoint', 'midpoint', 'center', 'intersection']);
+    await waitFor(() => expect(e.snapWith).toHaveBeenCalled());
+    const req = e.snapWith.mock.calls[0]?.[1] as { modes: string[] };
+    expect(req.modes).toEqual(['endpoint', 'midpoint', 'center', 'intersection']);
     // the center is the snapped point: the radius prompt follows
     expect(await screen.findByText('CIRCLE: radius or a point')).toBeInTheDocument();
     type('2');
@@ -473,5 +545,230 @@ describe('CadView', () => {
         { op: 'add', type: 'circle', pts: [7, 8, 2] },
       ]),
     );
+  });
+
+  it('runs TRIM with the click point and shows what the engine skipped', async () => {
+    await setup();
+    const e = engine();
+    e.apply.mockResolvedValue(patch({ skipped: ['L1'] }));
+    await mount();
+    type('TR');
+    expect(await screen.findByText(/select the cutting edges/)).toBeInTheDocument();
+    type('');
+    expect(await screen.findByText(/click the part to remove/)).toBeInTheDocument();
+    const canvas = screen.getByRole('img', { name: 'Technical drawing' });
+    fireEvent.pointerDown(canvas, { button: 0 });
+    fireEvent.pointerUp(canvas, { button: 0 });
+    await waitFor(() =>
+      expect(e.apply).toHaveBeenCalledWith('cad-1', [
+        expect.objectContaining({
+          op: 'trim',
+          ids: ['L1'],
+          picks: [expect.any(Number), expect.any(Number)],
+        }),
+      ]),
+    );
+    expect(await screen.findByText(/1 objects were not changed/)).toBeInTheDocument();
+  });
+
+  it('shows the options of a prompt in brackets and takes them clicked or typed', async () => {
+    await setup();
+    const e = engine();
+    await mount();
+    type('F');
+    const radius = await screen.findByRole('button', { name: /Radius \(R\)/ });
+    fireEvent.click(radius);
+    expect(await screen.findByText(/FILLET: radius/)).toBeInTheDocument();
+    type('2.5');
+    expect(await screen.findByText(/radius 2.5/)).toBeInTheDocument();
+    expect(e.apply).not.toHaveBeenCalled();
+  });
+
+  it('completes command names and recalls the history with the arrows', async () => {
+    await setup();
+    engine();
+    await mount();
+    fireEvent.change(commandLine(), { target: { value: 'poly' } });
+    expect(screen.getByRole('button', { name: 'polygon' })).toBeInTheDocument();
+    fireEvent.keyDown(commandLine(), { key: 'Tab' });
+    expect(commandLine().value).toBe('polygon');
+    fireEvent.keyDown(commandLine(), { key: 'Enter' });
+    expect(await screen.findByText(/number of sides/)).toBeInTheDocument();
+  });
+
+  it('measures a distance and prints it with a copy button', async () => {
+    await setup();
+    const e = engine();
+    await mount();
+    type('DI');
+    type('0,0');
+    type('3,4');
+    await waitFor(() =>
+      expect(e.measure).toHaveBeenCalledWith('cad-1', { kind: 'dist', pts: [0, 0, 3, 4] }),
+    );
+    expect(await screen.findByText(/Distance = 5/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy the result' })).toBeInTheDocument();
+  });
+
+  it('adds the nearest solution of a circle by three points (CadAPI.Construct)', async () => {
+    await setup();
+    const e = engine();
+    await mount();
+    type('C');
+    fireEvent.click(screen.getByRole('button', { name: /3P \(3\)/ }));
+    type('0,0');
+    type('2,0');
+    type('1,1');
+    await waitFor(() =>
+      expect(e.construct).toHaveBeenCalledWith('cad-1', {
+        kind: 'circle-3p',
+        pts: [0, 0, 2, 0, 1, 1],
+      }),
+    );
+    await waitFor(() =>
+      expect(e.apply).toHaveBeenCalledWith('cad-1', [
+        { op: 'add', type: 'circle', pts: [1, 2, 3] },
+      ]),
+    );
+  });
+
+  it('edits the properties of the selection with setProps', async () => {
+    await setup();
+    const e = engine();
+    await mount();
+    const canvas = screen.getByRole('img', { name: 'Technical drawing' });
+    fireEvent.pointerDown(canvas, { button: 0 });
+    fireEvent.pointerUp(canvas, { button: 0 });
+    const panel = await screen.findByTestId('cad-properties');
+    const color = await within(panel).findByLabelText('Color');
+    fireEvent.change(color, { target: { value: 'block' } });
+    await waitFor(() =>
+      expect(e.apply).toHaveBeenCalledWith('cad-1', [
+        { op: 'setProps', ids: ['L1'], props: { color: 0, trueColor: -1 } },
+      ]),
+    );
+  });
+
+  it('creates, renames and deletes layers, and translates the engine refusal by its code', async () => {
+    await setup();
+    const e = engine();
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'New layer' }));
+    const name = screen.getByLabelText('Layer name');
+    fireEvent.change(name, { target: { value: 'Doors' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    await waitFor(() =>
+      expect(e.apply).toHaveBeenCalledWith('cad-1', [
+        { op: 'layer', layer: { action: 'new', name: 'Doors' } },
+      ]),
+    );
+    e.apply.mockRejectedValueOnce(new Error('layer-in-use: Walls holds 3 objects'));
+    fireEvent.click(screen.getByRole('button', { name: 'Walls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/still holds objects/)).toBeInTheDocument();
+  });
+
+  it('edits a TEXT in place and sets it with setText', async () => {
+    await setup();
+    const e = engine();
+    e.describe.mockResolvedValue([
+      {
+        id: 'L1',
+        type: 'TEXT',
+        layer: '0',
+        color: 256,
+        trueColor: -1,
+        linetype: 'BYLAYER',
+        lineweight: -1,
+        editable: true,
+        text: 'old',
+        bounds: extents,
+      },
+    ] as never);
+    await mount();
+    const canvas = screen.getByRole('img', { name: 'Technical drawing' });
+    fireEvent.doubleClick(canvas);
+    const box = await screen.findByRole('textbox', { name: 'Edit text…' });
+    fireEvent.change(box, { target: { value: 'new' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() =>
+      expect(e.apply).toHaveBeenCalledWith('cad-1', [{ op: 'setText', ids: ['L1'], text: 'new' }]),
+    );
+  });
+
+  it('shows the grips of the selection and moves one with setGeometry', async () => {
+    await setup();
+    const e = engine();
+    e.grips.mockResolvedValue([
+      {
+        id: 'L1',
+        type: 'LINE',
+        editable: true,
+        grips: [
+          { index: 0, kind: 'endpoint', x: 0, y: 0 },
+          { index: 1, kind: 'endpoint', x: 100, y: 50 },
+        ],
+      },
+    ] as never);
+    await mount();
+    const canvas = screen.getByRole('img', { name: 'Technical drawing' });
+    fireEvent.pointerDown(canvas, { button: 0 });
+    fireEvent.pointerUp(canvas, { button: 0 });
+    // the grips come after the pick and the describe of the selection: with the suite running in
+    // parallel the default 1 s of waitFor is not always enough
+    await waitFor(() => expect(e.grips).toHaveBeenCalledWith('cad-1', ['L1']), { timeout: 5000 });
+  });
+
+  it('opens the context menu on the right button and repeats the last command', async () => {
+    await setup();
+    engine();
+    await mount();
+    type('L');
+    fireEvent.keyDown(commandLine(), { key: 'Escape' });
+    fireEvent.contextMenu(screen.getByRole('img', { name: 'Technical drawing' }));
+    expect(await screen.findByRole('menuitem', { name: 'Repeat Line' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Zoom previous' })).toBeInTheDocument();
+  });
+
+  it('queues a layer change behind a slow edit, and Ctrl+Z undoes the last of them', async () => {
+    await setup();
+    const e = engine();
+    let release: (p: never) => void = () => undefined;
+    e.apply.mockImplementationOnce(
+      () => new Promise((res) => (release = res as (p: never) => void)),
+    );
+    await mount();
+    type('L');
+    type('0,0');
+    type('1,1');
+    await waitFor(() => expect(e.apply).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'New layer' }));
+    const name = screen.getByLabelText('Layer name');
+    fireEvent.change(name, { target: { value: 'Doors' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    // the slow edit has not been answered: the layer op waits behind it
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(e.apply).toHaveBeenCalledTimes(1);
+    release(patch({ added: ['N1'] }));
+    await waitFor(() => expect(e.apply).toHaveBeenCalledTimes(2));
+    expect(e.apply.mock.calls[0]?.[1]).toEqual([expect.objectContaining({ op: 'add' })]);
+    expect(e.apply.mock.calls[1]?.[1]).toEqual([
+      { op: 'layer', layer: { action: 'new', name: 'Doors' } },
+    ]);
+    fireEvent.keyDown(screen.getByTestId('cad-view'), { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(e.undo).toHaveBeenCalledTimes(1));
+  });
+
+  it('says in words that an object has too many points for grips', async () => {
+    await setup();
+    const e = engine();
+    e.grips.mockRejectedValue(new Error('too-large: spline'));
+    await mount();
+    const canvas = screen.getByRole('img', { name: 'Technical drawing' });
+    fireEvent.pointerDown(canvas, { button: 0 });
+    fireEvent.pointerUp(canvas, { button: 0 });
+    expect(await screen.findByText(/too many points to show its grips/)).toBeInTheDocument();
   });
 });

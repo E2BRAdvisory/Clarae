@@ -80,7 +80,7 @@ describe('parseInput', () => {
     expect(parseInput(circle, '5', null)).toEqual({ kind: 'number', n: 5 });
     expect(parseInput(circle, '1,1', null)).toEqual({ kind: 'point', p: { x: 1, y: 1 } });
     expect(parseInput(state('pline'), 'c', null)).toEqual({ kind: 'text', text: 'c' });
-    expect(parseInput(state('zoom'), 'e', null)).toEqual({ kind: 'text', text: 'e' });
+    expect(parseInput(state('zoom'), 'e', null)).toEqual({ kind: 'option', key: 'extents' });
   });
 
   function feedCenter() {
