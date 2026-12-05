@@ -262,7 +262,7 @@ export function snapMove(
 export type Handle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
 export const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
-const SIGN: Record<Handle, [number, number]> = {
+export const SIGN: Record<Handle, [number, number]> = {
   n: [0, -1],
   ne: [1, -1],
   e: [1, 0],

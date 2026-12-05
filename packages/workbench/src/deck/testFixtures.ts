@@ -1,5 +1,5 @@
 // A small deck as the core returns it, for the tests of the deck editor.
-import type { Deck } from './model';
+import type { Deck, Shape } from './model';
 
 export const LAYOUT_ID = 'ppt/slideLayouts/slideLayout2.xml';
 
@@ -85,4 +85,55 @@ export function testDeck(): Deck {
       },
     ],
   };
+}
+
+export const MASTER_ID = 'ppt/slideMasters/slideMaster1.xml';
+export const SECOND_LAYOUT_ID = 'ppt/slideLayouts/slideLayout3.xml';
+
+/**
+ * The fixture as the core returns a deck whose master and layouts are editable (ADR-0087): the shape tree of
+ * the master and of its layouts (placeholders included), the master's text styles, and a second, empty layout
+ * that no slide uses.
+ */
+export function testSchemaDeck(): Deck {
+  const d = testDeck();
+  const frame = { x: 838200, y: 365125, cx: 10515600, cy: 1325563 };
+  const title: Shape = {
+    id: 2,
+    kind: 'placeholder',
+    ph: { type: 'title' },
+    xfrm: frame,
+    text: { paragraphs: [{ runs: [{ text: 'Click to edit the title' }] }] },
+  };
+  const body: Shape = {
+    id: 3,
+    kind: 'placeholder',
+    ph: { idx: 1 },
+    text: { paragraphs: [{ runs: [{ text: 'Click to edit the text' }] }] },
+  };
+  const logo: Shape = {
+    id: 4,
+    kind: 'shape',
+    geom: 'rect',
+    xfrm: { x: 100, y: 100, cx: 500, cy: 500 },
+  };
+  const master = d.masters[0]!;
+  master.tree = [{ ...title }, logo];
+  master.shapes = [logo];
+  master.textStyles = {
+    title: Array.from({ length: 9 }, (_, i) => (i === 0 ? { size: 4400, bold: true } : {})),
+    body: Array.from({ length: 9 }, (_, i) => (i === 0 ? { size: 2800 } : {})),
+    other: Array.from({ length: 9 }, () => ({})),
+  };
+  const first = master.layouts[0]!;
+  first.tree = [title, body];
+  first.shapes = [];
+  master.layouts.push({
+    id: SECOND_LAYOUT_ID,
+    name: 'Section',
+    showMasterShapes: false,
+    placeholders: [],
+    tree: [],
+  });
+  return d;
 }

@@ -66,6 +66,10 @@ export class CommandStack<S> {
   get redoLabel(): string {
     return this.undone.at(-1)?.cmd.label ?? '';
   }
+  /** The merge key of the last step (a drag, a burst of typing): what folds into it, if anything does. */
+  get undoMergeKey(): string {
+    return this.done.at(-1)?.cmd.mergeKey ?? '';
+  }
 
   /** Applies a command to `state` and records it; returns the new state. */
   execute(cmd: Command<S>, state: S): S {

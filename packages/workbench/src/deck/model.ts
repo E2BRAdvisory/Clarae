@@ -3,6 +3,8 @@
 // deck and keeps the identity of what it did not touch, so memoised slides and thumbnails only redraw
 // what changed. Geometry is EMU, rotation 60000ths of a degree, font sizes hundredths of a point.
 
+import type { ChartModel } from '../app/sheetModel';
+
 export interface Transform {
   x: number;
   y: number;
@@ -19,18 +21,50 @@ export interface Transform {
 export interface Color {
   hex?: string;
   scheme?: string;
+  /** Opacity in thousandths of a percent: 100000 opaque, absent when the file has none. */
+  alpha?: number;
+}
+export interface Rect4 {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+export interface GradientStop {
+  pos: number; // 0..100000
+  color?: Color;
+}
+export interface Gradient {
+  kind: string; // linear | radial | rect | shape
+  angle?: number;
+  scaled?: boolean;
+  rotWithShape?: boolean;
+  focus?: Rect4;
+  stops: GradientStop[];
 }
 export interface Fill {
-  type: string; // none | solid | other
+  type: string; // none | solid | gradient | other
   color?: Color;
+  gradient?: Gradient;
 }
 export interface Line {
   none?: boolean;
   color?: Color;
   width?: number;
   dash?: string;
+  cap?: string;
+  join?: string;
   head?: string;
+  headW?: string;
+  headLen?: string;
   tail?: string;
+  tailW?: string;
+  tailLen?: string;
+}
+export interface Adjust {
+  name: string;
+  val?: number;
+  fmla?: string;
 }
 export interface Bullet {
   type: string;
@@ -49,7 +83,15 @@ export interface Run {
   size?: number;
   font?: string;
 }
+/** A paragraph spacing: a multiple of the line (pct, 100000 is single) or points (pts, hundredths); one of the two. */
+export interface Spacing {
+  pct?: number;
+  pts?: number;
+}
 export interface Paragraph {
+  lineSpacing?: Spacing;
+  spaceBefore?: Spacing;
+  spaceAfter?: Spacing;
   runs: Run[];
   align?: string;
   level?: number;
@@ -64,6 +106,10 @@ export interface TextBody {
   wrap?: string;
 }
 export interface TextLevel {
+  /** What the level inherits for the paragraph (master text styles, placeholder, list style of the shape). */
+  lineSpacing?: Spacing;
+  spaceBefore?: Spacing;
+  spaceAfter?: Spacing;
   size?: number;
   bold?: boolean;
   italic?: boolean;
@@ -83,14 +129,82 @@ export interface PhRef {
   type?: string;
   idx?: number;
 }
+/** The options of an embedded video or sound (model.md, Media); `volume` is in thousandths of a percent. */
+export interface MediaPlayback {
+  /** click | auto; empty on a write keeps what the file has. */
+  start: string;
+  loop?: boolean;
+  volume?: number;
+  muted?: boolean;
+}
+/** A media file the core adds to the package at save (ADR-0086): the bytes are base64. */
+export interface NewMedia {
+  name?: string;
+  contentType?: string;
+  data: string;
+  poster?: { contentType: string; data: string };
+}
+/** An embedded video or sound (`kind: 'media'`): read-only trim, options, and `new` for the bytes of a file just added. */
+export interface MediaInfo {
+  kind: string; // video | audio
+  rId?: string;
+  embedRId?: string;
+  posterRId?: string;
+  contentType?: string;
+  name?: string;
+  size?: number;
+  alt?: string;
+  trim?: { startMs: number; endMs?: number };
+  playback: MediaPlayback;
+  new?: NewMedia;
+}
+/** One series of the data table of a chart: a null value is a blank point; `x` only for a scatter chart. */
+export interface TableSeries {
+  name?: string;
+  values: (number | null)[];
+  x?: (number | null)[];
+}
+/** The data of a chart as a table: one category per row, one series per column (scatter: X per series, no categories). */
+export interface ChartTable {
+  categories?: string[];
+  series: TableSeries[];
+}
+/**
+ * A chart (`kind: 'chart'`, ADR-0081): what a save writes is `kind`, the titles, `legend` and `table`; `model` is the
+ * read-only model of the file, dropped by an edit so the shape is drawn from its table. A chart with no `rId` is new.
+ */
+export interface ChartInfo {
+  rId?: string;
+  kind: string;
+  title?: string;
+  catTitle?: string;
+  valTitle?: string;
+  legend?: string;
+  drawn: boolean;
+  editable: boolean;
+  reason?: string;
+  workbook: boolean;
+  table?: ChartTable;
+  model?: ChartModel;
+}
 export interface Picture {
   rId?: string;
   alt?: string;
   crop?: { l: number; t: number; r: number; b: number };
   media?: { contentType: string; data: string };
 }
+export interface CellBorders {
+  l?: Line;
+  r?: Line;
+  t?: Line;
+  b?: Line;
+  tlToBr?: Line;
+  blToTr?: Line;
+}
 export interface TableCell {
   text: TextBody;
+  fill?: Fill;
+  borders?: CellBorders;
   gridSpan?: number;
   rowSpan?: number;
   hMerge?: boolean;
@@ -108,6 +222,7 @@ export interface Shape {
   xfrm?: Transform;
   ph?: PhRef;
   geom?: string;
+  adj?: Adjust[];
   fill?: Fill;
   line?: Line;
   text?: TextBody;
@@ -115,17 +230,67 @@ export interface Shape {
   table?: Table;
   children?: Shape[];
   opaque?: { label: string; raw?: string };
+  media?: MediaInfo;
+  chart?: ChartInfo;
   derived?: Derived;
+}
+/** What a comment is attached to: a shape of the slide (its id) or a point of the slide (EMU). */
+export interface CommentAnchor {
+  shapeId?: number;
+  x?: number;
+  y?: number;
+}
+/** A comment of a slide (model.md, Comments): a reply names its thread's first comment in `parentId`. */
+export interface SlideComment {
+  id: string;
+  author: string;
+  /** RFC 3339 UTC time; empty on a new comment means now. */
+  date?: string;
+  text: string;
+  parentId?: string;
+  /** The resolved status of a thread (on its first comment). */
+  done?: boolean;
+  anchor?: CommentAnchor;
 }
 export interface Slide {
   id: string;
   layoutId: string;
+  /** Absent in a deck sent to a save: the comments of the file are left as they are. */
+  comments?: SlideComment[];
   background?: Fill;
   shapes: Shape[];
   notes: string[];
   hidden?: boolean;
+  /** Write-only: restore the placeholders to what their layout says. */
+  reset?: boolean;
   duplicateOf?: string;
-  info?: { transition?: boolean; animations?: boolean };
+  info?: SlideInfo;
+}
+export interface Transition {
+  type: string; // fade | push | wipe | split | cover | uncover | zoom | cut | other
+  effect?: string;
+  dir?: string;
+  orient?: string;
+  durationMs: number;
+  advanceOnClick: boolean;
+  advanceAfterMs?: number;
+}
+export interface Build {
+  shapeId: number;
+  effect: string; // appear | fade | fly | zoom | wipe | other
+  kind: string; // entr | exit | emph | path
+  trigger: string; // click | with | after
+  dir?: string;
+  delayMs?: number;
+  durationMs?: number;
+  paragraph?: boolean;
+  paraStart?: number;
+  paraEnd?: number;
+}
+export interface SlideInfo {
+  transition?: Transition;
+  animations?: boolean;
+  builds?: Build[];
 }
 export interface Placeholder {
   type?: string;
@@ -142,17 +307,37 @@ export interface Layout {
   type?: string;
   showMasterShapes: boolean;
   background?: Fill;
+  /** The shapes that are not placeholders: the context a slide draws under its own (read-only). */
   shapes?: Shape[];
   placeholders: Placeholder[];
+  /** Every shape of the part in z-order, placeholders included: what the schema view edits. */
+  tree?: Shape[];
+  /** Write-only: a new layout starts from this layout of its master. */
+  duplicateOf?: string;
+  /** The reason the part is not rewritten; a change to it is refused. */
+  readOnly?: string;
+}
+/** The text styles of a master: nine levels for the titles, the body and the other text. */
+export interface TextStyles {
+  title: TextLevel[];
+  body: TextLevel[];
+  other: TextLevel[];
 }
 export interface Master {
   id: string;
   name?: string;
   background?: Fill;
   shapes?: Shape[];
+  tree?: Shape[];
+  textStyles?: TextStyles;
   layouts: Layout[];
+  readOnly?: string;
 }
 export interface Theme {
+  /** a:theme/@name. */
+  name?: string;
+  /** The id of the built-in theme these colors and fonts are exactly. */
+  preset?: string;
   majorFont?: string;
   minorFont?: string;
   colors?: Record<string, string>;
@@ -175,6 +360,8 @@ export const ROT_UNIT = 60000;
 let seq = 0;
 /** A shape id the file does not have: not positive, so the core assigns a real one at save. */
 export const tempShapeId = (): number => -++seq;
+/** A layout id the file does not know: a handle, replaced by the part the core makes at save. */
+export const tempLayoutId = (): string => `new-layout:${++seq}`;
 /** A slide id the file does not know: the core creates the slide on its layout (or as a copy). */
 export const tempSlideId = (): string => `new:${++seq}`;
 
@@ -200,7 +387,9 @@ export function takesText(s: Shape): boolean {
   return s.kind === 'shape' && !isLineGeom(s.geom);
 }
 
-export const isLineGeom = (g?: string): boolean => g === 'line' || g === 'straightConnector1';
+/** The presets that are a stroke and no area: lines and connectors (they take no fill and no text). */
+export const isLineGeom = (g?: string): boolean =>
+  g === 'line' || (!!g && /^(straight|bent|curved)Connector\d?$/.test(g));
 
 // ---- colors and text style --------------------------------------------------------------------
 
@@ -385,25 +574,31 @@ export function mapShapes(
   });
 }
 
-const isHeaderFooter = (t: string | undefined): boolean =>
+export const isHeaderFooter = (t: string | undefined): boolean =>
   t === 'dt' || t === 'ftr' || t === 'sldNum';
+
+/** What a placeholder of a layout hands down to a slide's shape: position, text levels, anchor. */
+export const derivedOf = (p: Placeholder): Derived => ({
+  ...(p.xfrm ? { xfrm: p.xfrm } : {}),
+  ...(p.levels ? { levels: p.levels } : {}),
+  ...(p.anchor ? { anchor: p.anchor } : {}),
+});
+
+/** An empty placeholder shape for a placeholder of a layout, as PowerPoint puts it on a new slide. */
+export const emptyPlaceholder = (p: Placeholder): Shape => ({
+  id: tempShapeId(),
+  kind: 'placeholder',
+  ph: { ...(p.type ? { type: p.type } : {}), ...(p.idx !== undefined ? { idx: p.idx } : {}) },
+  text: { paragraphs: [{ runs: [] }] },
+  derived: derivedOf(p),
+});
 
 /** A new slide on a layout: its empty placeholders, as PowerPoint makes one. */
 export function newSlide(deck: Deck, layoutId: string): Slide {
   const found = layoutOf(deck, layoutId);
   const shapes: Shape[] = (found?.layout.placeholders ?? [])
     .filter((p) => !isHeaderFooter(p.type))
-    .map((p) => ({
-      id: tempShapeId(),
-      kind: 'placeholder',
-      ph: { ...(p.type ? { type: p.type } : {}), ...(p.idx !== undefined ? { idx: p.idx } : {}) },
-      text: { paragraphs: [{ runs: [] }] },
-      derived: {
-        ...(p.xfrm ? { xfrm: p.xfrm } : {}),
-        ...(p.levels ? { levels: p.levels } : {}),
-        ...(p.anchor ? { anchor: p.anchor } : {}),
-      },
-    }));
+    .map(emptyPlaceholder);
   return { id: tempSlideId(), layoutId, shapes, notes: [] };
 }
 
@@ -588,6 +783,58 @@ export function newPicture(
   };
 }
 
+/**
+ * A video or a sound that the core adds to the file (`media.new`): a video fits the slide's middle half at its
+ * proportions (16:9 when the host cannot tell), a sound is the small square of its icon in the middle.
+ */
+export function newMediaShape(deck: Deck, media: MediaInfo, ratio: number): Shape {
+  let cx: number;
+  let cy: number;
+  if (media.kind === 'audio') {
+    cx = cy = Math.round(deck.slideH * 0.14);
+  } else {
+    const maxW = deck.slideW / 2;
+    const maxH = deck.slideH / 2;
+    const r = ratio > 0 && Number.isFinite(ratio) ? ratio : 16 / 9;
+    cx = maxW;
+    cy = cx / r;
+    if (cy > maxH) {
+      cy = maxH;
+      cx = cy * r;
+    }
+    cx = Math.round(cx);
+    cy = Math.round(cy);
+  }
+  return {
+    id: tempShapeId(),
+    kind: 'media',
+    xfrm: {
+      x: Math.round((deck.slideW - cx) / 2),
+      y: Math.round((deck.slideH - cy) / 2),
+      cx,
+      cy,
+    },
+    media,
+  };
+}
+
+/** A chart of `kind` with its data in the middle of the slide, two thirds of its width (a new chart: no relationship). */
+export function newChartShape(deck: Deck, kind: string, table: ChartTable): Shape {
+  const cx = Math.round(deck.slideW * 0.6);
+  const cy = Math.round(deck.slideH * 0.6);
+  return {
+    id: tempShapeId(),
+    kind: 'chart',
+    xfrm: {
+      x: Math.round((deck.slideW - cx) / 2),
+      y: Math.round((deck.slideH - cy) / 2),
+      cx,
+      cy,
+    },
+    chart: { kind, legend: 'r', drawn: true, editable: true, workbook: true, table },
+  };
+}
+
 /** A relationship id in the raw XML of an opaque element: it points at a part of its slide. */
 const RELATION = /=\s*["']rId\d+["']/;
 
@@ -598,6 +845,10 @@ const RELATION = /=\s*["']rId\d+["']/;
  */
 export function canDuplicate(s: Shape): boolean {
   if (s.kind === 'placeholder') return false;
+  // a media shape names the relationships of its slide for the file, the options and the preview
+  if (s.kind === 'media') return false;
+  // a chart is copied as a new chart made from its data table: one without a table cannot be
+  if (s.kind === 'chart') return !!s.chart?.table;
   if (s.kind === 'opaque' && RELATION.test(s.opaque?.raw ?? '')) return false;
   return (s.children ?? []).every(canDuplicate);
 }
@@ -609,6 +860,8 @@ export function copyShape(s: Shape, dx: number, dy: number): Shape {
   const renumber = (x: Shape): void => {
     x.id = tempShapeId();
     x.children?.forEach(renumber);
+    // the copy of a chart is a chart of its own: made from the table, not the part of the original
+    if (x.chart) delete x.chart.rId;
   };
   renumber(c);
   const t = c.xfrm ?? c.derived?.xfrm;
@@ -621,18 +874,108 @@ export function copyShape(s: Shape, dx: number, dy: number): Shape {
 export interface ShapeIds {
   id: number;
   rId?: string | undefined;
+  /** The chart part the core made for a chart just added. */
+  chartRId?: string | undefined;
+  /** What the core gave a media file just added: its relationships and the facts it read from the file. */
+  media?:
+    | {
+        rId?: string | undefined;
+        embedRId?: string | undefined;
+        posterRId?: string | undefined;
+        contentType?: string | undefined;
+        name?: string | undefined;
+        size?: number | undefined;
+      }
+    | undefined;
 }
 export interface IdMap {
-  slides: Map<string, { id: string; shapes: Map<number, ShapeIds> }>;
+  slides: Map<
+    string,
+    {
+      id: string;
+      shapes: Map<number, ShapeIds>;
+      /** The ids the core gave to new comments (a GUID each), by the id they were sent with. */
+      comments?: Map<string, string>;
+    }
+  >;
+  /** The layouts the save created: the handle they were sent with, and the part the core made. */
+  layouts: Map<string, string>;
+  /** The shape ids a master or layout part (by the id it was sent with) got: sent id, saved id. */
+  trees: Map<string, Map<number, number>>;
+}
+
+/** Pairs the comments sent with the ones read back (same order): the ids that changed. */
+function mapCommentIds(sent: SlideComment[] | undefined, saved: SlideComment[] | undefined) {
+  if (!sent || !saved || sent.length !== saved.length) return undefined;
+  const out = new Map<string, string>();
+  sent.forEach((c, i) => {
+    const n = saved[i]!;
+    if (n.id !== c.id && n.text === c.text && n.author === c.author) out.set(c.id, n.id);
+  });
+  return out.size > 0 ? out : undefined;
 }
 
 function mapShapeIds(sent: Shape[], saved: Shape[], out: Map<number, ShapeIds>): void {
   if (sent.length !== saved.length) return;
   sent.forEach((s, i) => {
     const n = saved[i]!;
-    out.set(s.id, { id: n.id, rId: n.picture?.rId });
+    const media = n.media
+      ? {
+          rId: n.media.rId,
+          embedRId: n.media.embedRId,
+          posterRId: n.media.posterRId,
+          contentType: n.media.contentType,
+          name: n.media.name,
+          size: n.media.size,
+        }
+      : undefined;
+    out.set(s.id, { id: n.id, rId: n.picture?.rId, chartRId: n.chart?.rId, media });
     mapShapeIds(s.children ?? [], n.children ?? [], out);
   });
+}
+
+/** The ids of the shapes of a master or layout tree the core renumbered (same order, same count). */
+function mapTreeIds(
+  sent: Shape[] | undefined,
+  saved: Shape[] | undefined,
+  out: Map<number, number>,
+): void {
+  if (!sent || !saved || sent.length !== saved.length) return;
+  sent.forEach((s, i) => {
+    const n = saved[i]!;
+    if (n.id !== s.id) out.set(s.id, n.id);
+    mapTreeIds(s.children, n.children, out);
+  });
+}
+
+/**
+ * What a save made of the masters and layouts: a layout the model sent under a handle has the part name
+ * the core gave it (the layouts the core kept are found by id, the new ones by order), and the shapes of
+ * the trees have the ids the core assigned.
+ */
+function mapSchemaIds(sent: Deck, saved: Deck): Pick<IdMap, 'layouts' | 'trees'> {
+  const layouts = new Map<string, string>();
+  const trees = new Map<string, Map<number, number>>();
+  const note = (id: string, a: Shape[] | undefined, b: Shape[] | undefined): void => {
+    const m = new Map<number, number>();
+    mapTreeIds(a, b, m);
+    if (m.size > 0) trees.set(id, m);
+  };
+  for (const m of sent.masters) {
+    const sm = saved.masters.find((x) => x.id === m.id);
+    if (!sm) continue;
+    note(m.id, m.tree, sm.tree);
+    const sentIds = new Set(m.layouts.map((l) => l.id));
+    const fresh = sm.layouts.filter((l) => !sentIds.has(l.id));
+    const savedIds = new Set(sm.layouts.map((l) => l.id));
+    for (const l of m.layouts) {
+      const same = sm.layouts.find((x) => x.id === l.id);
+      const pair = same ?? (savedIds.has(l.id) ? undefined : fresh.shift());
+      if (pair && pair.id !== l.id) layouts.set(l.id, pair.id);
+      note(l.id, l.tree, pair?.tree);
+    }
+  }
+  return { layouts, trees };
 }
 
 /**
@@ -642,14 +985,30 @@ function mapShapeIds(sent: Shape[], saved: Shape[], out: Map<number, ShapeIds>):
  */
 export function buildIdMap(sent: Deck, saved: Deck): IdMap {
   const slides: IdMap['slides'] = new Map();
-  if (sent.slides.length !== saved.slides.length) return { slides };
+  const schema = mapSchemaIds(sent, saved);
+  if (sent.slides.length !== saved.slides.length) return { slides, ...schema };
   sent.slides.forEach((s, i) => {
     const n = saved.slides[i]!;
     const shapes = new Map<number, ShapeIds>();
     mapShapeIds(s.shapes, n.shapes, shapes);
-    slides.set(s.id, { id: n.id, shapes });
+    const comments = mapCommentIds(s.comments, n.comments);
+    slides.set(s.id, { id: n.id, shapes, ...(comments ? { comments } : {}) });
   });
-  return { slides };
+  return { slides, ...schema };
+}
+
+function adoptComments(list: SlideComment[], ids: Map<string, string>): SlideComment[] {
+  let changed = false;
+  const out = list.map((c) => {
+    const id = ids.get(c.id) ?? c.id;
+    const parentId = c.parentId === undefined ? undefined : (ids.get(c.parentId) ?? c.parentId);
+    if (id === c.id && parentId === c.parentId) return c;
+    changed = true;
+    const n: SlideComment = { ...c, id };
+    if (parentId !== undefined) n.parentId = parentId;
+    return n;
+  });
+  return changed ? out : list;
 }
 
 function adoptShape(sh: Shape, shapes: Map<number, ShapeIds>): Shape {
@@ -658,8 +1017,15 @@ function adoptShape(sh: Shape, shapes: Map<number, ShapeIds>): Shape {
   const childChanged = children !== undefined && children.some((c, i) => c !== sh.children![i]);
   const id = m?.id ?? sh.id;
   const pic = sh.picture;
-  const picChanged = !!pic && !!m?.rId && (pic.rId !== m.rId || pic.media !== undefined);
-  if (id === sh.id && !picChanged && !childChanged) return sh;
+  // only the snapshot that carried new bytes takes the relationship of the save: the one before a change of
+  // image keeps its own, so an undo brings the original picture back
+  const picChanged = !!pic && !!m?.rId && pic.media !== undefined;
+  // the same for a media file just added: its `new` becomes the relationships the core made
+  const media = sh.media;
+  const mediaChanged = !!media && media.new !== undefined && !!m?.media?.rId;
+  // a new chart (no relationship) takes the part the core made; with one, the shape already names its chart
+  const chartChanged = !!sh.chart && !sh.chart.rId && !!m?.chartRId;
+  if (id === sh.id && !picChanged && !mediaChanged && !chartChanged && !childChanged) return sh;
   const out: Shape = { ...sh, id };
   if (childChanged) out.children = children;
   if (picChanged) {
@@ -667,23 +1033,90 @@ function adoptShape(sh: Shape, shapes: Map<number, ShapeIds>): Shape {
     delete rest.media;
     out.picture = { ...rest, ...(m?.rId ? { rId: m.rId } : {}) };
   }
+  if (chartChanged && sh.chart && m?.chartRId) out.chart = { ...sh.chart, rId: m.chartRId };
+  if (mediaChanged && media) {
+    const { new: _file, ...rest } = media;
+    void _file;
+    const got = m?.media;
+    out.media = {
+      ...rest,
+      ...(got?.rId ? { rId: got.rId } : {}),
+      ...(got?.embedRId ? { embedRId: got.embedRId } : {}),
+      ...(got?.posterRId ? { posterRId: got.posterRId } : {}),
+      ...(got?.contentType ? { contentType: got.contentType } : {}),
+      ...(got?.name ? { name: got.name } : {}),
+      ...(got?.size !== undefined ? { size: got.size } : {}),
+    };
+  }
   return out;
+}
+
+/** The shapes of a master or layout tree with the ids the core assigned. */
+function adoptTree(list: Shape[] | undefined, ids: Map<number, number> | undefined) {
+  if (!list || !ids) return list;
+  const walk = (s: Shape): Shape => {
+    const children = s.children?.map(walk);
+    const id = ids.get(s.id) ?? s.id;
+    const childChanged = children !== undefined && children.some((c, i) => c !== s.children![i]);
+    if (id === s.id && !childChanged) return s;
+    return { ...s, id, ...(children ? { children } : {}) };
+  };
+  const out = list.map(walk);
+  return out.every((s, i) => s === list[i]) ? list : out;
+}
+
+function adoptMasters(masters: Master[], map: IdMap): Master[] {
+  if (map.layouts.size === 0 && map.trees.size === 0) return masters;
+  let changed = false;
+  const out = masters.map((m) => {
+    const tree = adoptTree(m.tree, map.trees.get(m.id));
+    let layoutsChanged = false;
+    const layouts = m.layouts.map((l) => {
+      const id = map.layouts.get(l.id) ?? l.id;
+      const lt = adoptTree(l.tree, map.trees.get(l.id));
+      if (id === l.id && lt === l.tree) return l;
+      layoutsChanged = true;
+      const { duplicateOf: _dup, ...rest } = l;
+      void _dup;
+      return { ...(id === l.id ? l : rest), id, ...(lt ? { tree: lt } : {}) };
+    });
+    if (tree === m.tree && !layoutsChanged) return m;
+    changed = true;
+    return { ...m, ...(tree ? { tree } : {}), layouts: layoutsChanged ? layouts : m.layouts };
+  });
+  return changed ? out : masters;
 }
 
 /** The deck with the ids of a save adopted; what it does not change keeps its identity. */
 export function adoptIds(deck: Deck, map: IdMap): Deck {
-  if (map.slides.size === 0) return deck;
   let changed = false;
+  const masters = adoptMasters(deck.masters, map);
+  if (masters !== deck.masters) changed = true;
   const slides = deck.slides.map((s) => {
     const m = map.slides.get(s.id);
-    if (!m) return s;
-    const shapes = s.shapes.map((x) => adoptShape(x, m.shapes));
+    const layoutId = map.layouts.get(s.layoutId) ?? s.layoutId;
+    if (!m && layoutId === s.layoutId) return s;
+    const shapes = m ? s.shapes.map((x) => adoptShape(x, m.shapes)) : s.shapes;
     const same = shapes.every((x, i) => x === s.shapes[i]);
-    if (same && m.id === s.id && s.duplicateOf === undefined) return s;
+    const comments = m?.comments && s.comments ? adoptComments(s.comments, m.comments) : s.comments;
+    if (
+      same &&
+      (!m || m.id === s.id) &&
+      s.duplicateOf === undefined &&
+      comments === s.comments &&
+      layoutId === s.layoutId
+    )
+      return s;
     changed = true;
     const rest = { ...s };
     delete rest.duplicateOf;
-    return { ...rest, id: m.id, shapes: same ? s.shapes : shapes };
+    return {
+      ...rest,
+      id: m?.id ?? s.id,
+      layoutId,
+      shapes: same ? s.shapes : shapes,
+      ...(comments ? { comments } : {}),
+    };
   });
-  return changed ? { ...deck, slides } : deck;
+  return changed ? { ...deck, masters, slides } : deck;
 }

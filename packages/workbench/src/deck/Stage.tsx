@@ -1,10 +1,22 @@
 // The stage: the current slide at scale, with selection, move, resize, rotate, alignment guides and
 // in-place text editing. Gestures draw a preview and become one undo step when they end. Pointer
 // listeners live on the window only while a gesture runs and are removed when it ends or the stage goes.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
+import { isEnabled } from '../commands/registry';
+import { getClip } from './clipboard';
 import { deckActions } from './actions';
+import { commentsOf, pinPoint } from './comments';
+import { cropByHandle, isNoCrop, NO_CROP, type Crop } from './crop';
 import {
   HANDLES,
   moveShape,
@@ -30,9 +42,15 @@ import {
   xfrmOf,
   type Deck,
   type Shape,
+  type TextBody,
+  type TextLevel,
   type Transform,
 } from './model';
+import { applyAdjust, presetGeometry, type AdjHandle } from './presets';
 import { SlideRender } from './SlideRender';
+import { stageKeyCommand } from './stageKeys';
+import { firstEditable, nextCell, normalizeRange, setCellText } from './tableOps';
+import { hasBullet } from './text';
 import type { DeckStore } from './store';
 import { useFit } from './useFit';
 
@@ -63,33 +81,93 @@ type Gesture =
       ratio: boolean;
       moved: boolean;
     }
-  | { kind: 'rotate'; base: Deck; id: number; frame: Transform; moved: boolean };
+  | { kind: 'rotate'; base: Deck; id: number; frame: Transform; moved: boolean }
+  | {
+      kind: 'crop';
+      base: Deck;
+      id: number;
+      frame: Transform;
+      crop: Crop;
+      x0: number;
+      y0: number;
+      handle: Handle;
+      moved: boolean;
+    }
+  | {
+      kind: 'adjust';
+      base: Deck;
+      id: number;
+      handle: AdjHandle;
+      defaults: Record<string, number>;
+      frame: Transform;
+      moved: boolean;
+    };
 
+/** The pointer (slide EMU) as a point of a shape's own box in pixels (rotation and flips undone). */
+function toLocal(frame: Transform, p: { x: number; y: number }): { x: number; y: number } {
+  const w = px(frame.cx);
+  const h = px(frame.cy);
+  const a = -((frame.rot ?? 0) / ROT_UNIT) * (Math.PI / 180);
+  const dx = px(p.x - (frame.x + frame.cx / 2));
+  const dy = px(p.y - (frame.y + frame.cy / 2));
+  let x = dx * Math.cos(a) - dy * Math.sin(a) + w / 2;
+  let y = dx * Math.sin(a) + dy * Math.cos(a) + h / 2;
+  if (frame.flipH) x = w - x;
+  if (frame.flipV) y = h - y;
+  return { x, y };
+}
+
+interface EditorProps {
+  ds: DeckStore;
+  /** The editSerial this editor was started for: it ends editing only while it is still the current one. */
+  serial: number;
+  deck: Deck;
+  body: TextBody | undefined;
+  /** Where it sits on the slide, in pixels (a shape's frame), and the rotation of the shape (60000ths of a degree). */
+  rect?: { left: number; top: number; width: number; height: number };
+  /** Without a `rect`: puts the box in its place after every render (a cell, whose box is the drawn one). */
+  place?: (el: HTMLTextAreaElement) => void;
+  rot?: number | undefined;
+  /** The text level the style of the first paragraph is read from. */
+  level: (paragraph: number) => TextLevel;
+  /** The change the user typed: one undo step, merged with the typing before it. */
+  apply: (value: string) => void;
+  /** Tab: true when it was handled (the editor then leaves the key alone). */
+  onTab: (shift: boolean) => boolean;
+}
+
+/** The text box over the slide in which the text of a shape or of a table cell is typed. */
 function TextEditor({
   ds,
-  shape,
-  slideId,
+  serial,
   deck,
-}: {
-  ds: DeckStore;
-  shape: Shape;
-  slideId: string;
-  deck: Deck;
-}) {
+  body,
+  rect,
+  place,
+  rot,
+  level,
+  apply,
+  onTab,
+}: EditorProps) {
   const { t } = useTranslation();
-  const [value, setValue] = useState(() => plainText(shape.text));
+  const [value, setValue] = useState(() => plainText(body));
   const ref = useRef<HTMLTextAreaElement>(null);
-  const frame = xfrmOf(shape);
   useEffect(() => {
     const el = ref.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
+    ds.setTextRange({ from: el?.value.length ?? 0, to: el?.value.length ?? 0 });
+    // once per editor: the range follows the user's selection after it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  if (!frame) return null;
-  const first = shape.text?.paragraphs[0];
+  // the box of a cell follows the drawn table, which has just changed when this renders
+  useLayoutEffect(() => {
+    if (place && ref.current) place(ref.current);
+  });
+  const first = body?.paragraphs[0];
   const rs = resolveRun(
     deck.theme,
-    levelOf(shape, first?.level ?? 0),
+    level(first?.level ?? 0),
     first?.runs.find((r) => !r.break) ?? {},
   );
   return (
@@ -99,11 +177,15 @@ function TextEditor({
       aria-label={t('office.deck.editText')}
       value={value}
       style={{
-        left: px(frame.x),
-        top: px(frame.y),
-        width: px(frame.cx),
-        height: Math.max(px(frame.cy), 24),
-        transform: frame.rot ? `rotate(${frame.rot / ROT_UNIT}deg)` : undefined,
+        ...(rect
+          ? {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: Math.max(rect.height, 24),
+            }
+          : {}),
+        transform: rot ? `rotate(${rot / ROT_UNIT}deg)` : undefined,
         fontSize: (rs.size / 100) * (96 / 72),
         fontFamily: cssFont(rs.font),
         fontWeight: rs.bold ? 700 : 400,
@@ -112,20 +194,145 @@ function TextEditor({
       onChange={(e) => {
         const v = e.target.value;
         setValue(v);
-        ds.edit(
-          'text',
-          (d) =>
-            mapShapes(d, slideId, [shape.id], (s) => ({ ...s, text: applyPlainText(s.text, v) })),
-          { mergeKey: `text:${shape.id}`, keepEditing: true },
-        );
+        apply(v);
       }}
-      onBlur={() => ds.setEditing(null)}
+      onBlur={() => {
+        // a Tab that moved to another cell has started another editor: that one stays
+        if (ds.store.getState().editSerial === serial) ds.setEditing(null);
+      }}
+      onSelect={(e) => {
+        const el = e.currentTarget;
+        ds.setTextRange({ from: el.selectionStart, to: el.selectionEnd });
+      }}
       onKeyDown={(e) => {
         e.stopPropagation(); // the slide's shortcuts (Delete, arrows) are not for the text
         if (e.key === 'Escape') {
           e.preventDefault();
           ds.setEditing(null);
+          return;
         }
+        // the marks and the alignment keys apply to the selected text
+        const c = stageKeyCommand(e.nativeEvent);
+        if (c && c.id !== 'deck:arrange-group' && c.id !== 'deck:arrange-ungroup') {
+          e.preventDefault();
+          if (isEnabled(c)) void c.run();
+          return;
+        }
+        if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && onTab(e.shiftKey))
+          e.preventDefault();
+      }}
+    />
+  );
+}
+
+/** The editor of the text of a shape, over the shape's frame. */
+function ShapeEditor({
+  ds,
+  shape,
+  slideId,
+  deck,
+  serial,
+}: {
+  ds: DeckStore;
+  shape: Shape;
+  slideId: string;
+  deck: Deck;
+  serial: number;
+}) {
+  const frame = xfrmOf(shape);
+  if (!frame) return null;
+  return (
+    <TextEditor
+      ds={ds}
+      serial={serial}
+      deck={deck}
+      body={shape.text}
+      rect={{ left: px(frame.x), top: px(frame.y), width: px(frame.cx), height: px(frame.cy) }}
+      rot={frame.rot}
+      level={(i) => levelOf(shape, i)}
+      apply={(v) =>
+        ds.edit(
+          'text',
+          (d) =>
+            mapShapes(d, slideId, [shape.id], (s) => ({ ...s, text: applyPlainText(s.text, v) })),
+          { mergeKey: `text:${shape.id}`, keepEditing: true },
+        )
+      }
+      // Tab and Shift+Tab change the level of a list; elsewhere they leave the text as usual
+      onTab={(shift) => {
+        const cur = ds.store.getState();
+        const slide = cur.deck.slides.find((s) => s.id === slideId);
+        const sh = slide?.shapes.find((s) => s.id === shape.id);
+        const listy = !!sh?.text?.paragraphs.some((p) => hasBullet(sh, p) || (p.level ?? 0) > 0);
+        if (!listy || !cur.textRange) return false;
+        deckActions(ds).indent(shift ? -1 : 1);
+        return true;
+      }}
+    />
+  );
+}
+
+/**
+ * The editor of the text of one cell of a table, over the cell as the slide draws it (the rows grow with
+ * their text, so its box is read from the drawn table). Tab and Shift+Tab move to the next and previous cell.
+ */
+function CellEditor({
+  ds,
+  shape,
+  cell,
+  slideId,
+  deck,
+  serial,
+  box,
+}: {
+  ds: DeckStore;
+  shape: Shape;
+  cell: { r: number; c: number };
+  slideId: string;
+  deck: Deck;
+  serial: number;
+  box: React.RefObject<HTMLDivElement | null>;
+}) {
+  const frame = xfrmOf(shape);
+  const table = shape.table;
+  const body = table?.rows[cell.r]?.cells[cell.c]?.text;
+  if (!table || !frame) return null;
+  return (
+    <TextEditor
+      ds={ds}
+      serial={serial}
+      deck={deck}
+      body={body}
+      place={(el) => {
+        const td = box.current?.querySelector<HTMLElement>(
+          `[data-shape-id="${shape.id}"] td[data-r="${cell.r}"][data-c="${cell.c}"]`,
+        );
+        const tbl = td?.closest<HTMLElement>('table');
+        if (!td || !tbl) return;
+        el.style.left = `${px(frame.x) + tbl.offsetLeft + td.offsetLeft}px`;
+        el.style.top = `${px(frame.y) + tbl.offsetTop + td.offsetTop}px`;
+        el.style.width = `${td.offsetWidth}px`;
+        el.style.height = `${Math.max(td.offsetHeight, 24)}px`;
+      }}
+      level={() => ({})}
+      apply={(v) =>
+        ds.edit(
+          'text',
+          (d) =>
+            mapShapes(d, slideId, [shape.id], (s) => {
+              const cur = s.table?.rows[cell.r]?.cells[cell.c]?.text;
+              return s.table && cur
+                ? { ...s, table: setCellText(s.table, cell.r, cell.c, applyPlainText(cur, v)) }
+                : s;
+            }),
+          { mergeKey: `text:${shape.id}:${cell.r}:${cell.c}`, keepEditing: true },
+        )
+      }
+      onTab={(shift) => {
+        const to = nextCell(table, cell.r, cell.c, shift ? -1 : 1);
+        if (to) ds.setEditingCell({ shapeId: shape.id, ...to });
+        else ds.setEditing(null);
+        return true;
       }}
     />
   );
@@ -135,10 +342,13 @@ export function Stage({
   ds,
   media,
   readOnly,
+  label: stageLabel,
 }: {
   ds: DeckStore;
   media: MediaCache;
   readOnly: boolean;
+  /** Names what is on the stage when it is not a numbered slide (a master or a layout of the schema view). */
+  label?: string;
 }) {
   const { t } = useTranslation();
   const deck = useStore(ds.store, (s) => s.deck);
@@ -146,13 +356,17 @@ export function Stage({
   const selection = useStore(ds.store, (s) => s.selection);
   const editing = useStore(ds.store, (s) => s.editing);
   const editSerial = useStore(ds.store, (s) => s.editSerial);
+  const editCell = useStore(ds.store, (s) => s.editCell);
+  const cropping = useStore(ds.store, (s) => s.cropping);
+  const activeComment = useStore(ds.store, (s) => s.activeComment);
   const guides = useStore(ds.store, (s) => s.guides);
   const area = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const scale = useFit(area, px(deck.slideW), px(deck.slideH), PAD);
   const index = deck.slides.findIndex((s) => s.id === slideId);
   const slide = deck.slides[index];
-  const actions = useMemo(() => deckActions(ds), [ds]);
+  const actions = useMemo(() => deckActions(ds, media), [ds, media]);
+  const cells = useStore(ds.store, (s) => s.cells);
   // Why Ctrl+D did nothing: shown until the selection changes.
   const [noticeFor, setNoticeFor] = useState<number[] | null>(null);
   const notice = noticeFor === selection;
@@ -162,6 +376,25 @@ export function Stage({
     () => (slide ? slide.shapes.filter((s) => selection.includes(s.id)) : []),
     [slide, selection],
   );
+
+  // The cells picked in a table are marked on the slide (a class, taken off when the pick changes).
+  useEffect(() => {
+    const root = box.current;
+    if (!root || !cells) return;
+    const table = root.querySelector<HTMLElement>(`[data-shape-id="${cells.shapeId}"]`);
+    if (!table) return;
+    const g = normalizeRange(cells.range);
+    const marked: HTMLElement[] = [];
+    for (const td of table.querySelectorAll<HTMLElement>('td[data-r]')) {
+      const r = Number(td.dataset.r);
+      const c = Number(td.dataset.c);
+      if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) {
+        td.classList.add('pp-cell-sel');
+        marked.push(td);
+      }
+    }
+    return () => marked.forEach((td) => td.classList.remove('pp-cell-sel'));
+  }, [cells, deck, slideId]);
 
   // A gesture in progress when the stage goes away (tab closed) must not leave listeners behind.
   useEffect(() => () => stop.current?.(), []);
@@ -211,6 +444,29 @@ export function Stage({
           ),
           snapped.guides,
         );
+      } else if (cur.kind === 'adjust') {
+        const l = toLocal(cur.frame, p);
+        const values = cur.handle.set(l.x, l.y);
+        ds.preview(
+          mapShapes(cur.base, slideId, [cur.id], (s) => ({
+            ...s,
+            adj: applyAdjust(s.adj, values),
+          })),
+        );
+      } else if (cur.kind === 'crop') {
+        const r = cropByHandle(cur.frame, cur.crop, cur.handle, p.x - cur.x0, p.y - cur.y0);
+        ds.preview(
+          mapShapes(cur.base, slideId, [cur.id], (s) => {
+            if (!s.picture) return s;
+            const { crop: _old, ...pic } = s.picture;
+            void _old;
+            return {
+              ...s,
+              xfrm: r.xfrm,
+              picture: isNoCrop(r.crop) ? pic : { ...pic, crop: r.crop },
+            };
+          }),
+        );
       } else if (cur.kind === 'resize') {
         const f = resizeFrame(cur.frame, cur.handle, p.x - cur.x0, p.y - cur.y0, {
           keepRatio: cur.ratio || ev.shiftKey,
@@ -229,7 +485,16 @@ export function Stage({
       const cur = gesture.current;
       gesture.current = null;
       if (!cur) return;
-      const label = cur.kind === 'move' ? 'move' : cur.kind === 'resize' ? 'resize' : 'rotate';
+      const label =
+        cur.kind === 'move'
+          ? 'move'
+          : cur.kind === 'resize'
+            ? 'resize'
+            : cur.kind === 'adjust'
+              ? 'adjust'
+              : cur.kind === 'crop'
+                ? 'crop'
+                : 'rotate';
       if (cur.moved) ds.commit(label, cur.base);
       else ds.cancel();
     };
@@ -247,6 +512,47 @@ export function Stage({
     const handle = target.closest<HTMLElement>('[data-handle]');
     const only = selected.length === 1 ? selected[0] : undefined;
     const frame = only ? xfrmOf(only) : undefined;
+    const adjust = target.closest<HTMLElement>('[data-adj]');
+    if (adjust && only && frame && !readOnly) {
+      const geo = presetGeometry(only.geom, px(frame.cx), px(frame.cy), only.adj);
+      const h = geo?.handles[Number(adjust.dataset.adj)];
+      if (geo && h) {
+        begin(
+          {
+            kind: 'adjust',
+            base: deck,
+            id: only.id,
+            handle: h,
+            defaults: geo.adj,
+            frame,
+            moved: false,
+          },
+          e,
+        );
+        e.preventDefault();
+        return;
+      }
+    }
+    const cropHandle = target.closest<HTMLElement>('[data-crop]');
+    if (cropHandle && only?.picture && frame && !readOnly) {
+      const p = toSlide(e);
+      begin(
+        {
+          kind: 'crop',
+          base: deck,
+          id: only.id,
+          frame,
+          crop: only.picture.crop ?? NO_CROP,
+          x0: p.x,
+          y0: p.y,
+          handle: cropHandle.dataset.crop as Handle,
+          moved: false,
+        },
+        e,
+      );
+      e.preventDefault();
+      return;
+    }
     if (handle && only && frame && !readOnly) {
       const p = toSlide(e);
       const kind = handle.dataset.handle;
@@ -281,6 +587,15 @@ export function Stage({
       next = selection.includes(id) ? selection.filter((x) => x !== id) : [...selection, id];
     else if (!selection.includes(id)) next = [id];
     ds.select(next);
+    const td = target.closest<HTMLElement>('td[data-r]');
+    if (td && el.classList.contains('pp-table')) {
+      const r = Number(td.dataset.r);
+      const c = Number(td.dataset.c);
+      const prev = ds.store.getState().cells;
+      const from =
+        e.shiftKey && prev && prev.shapeId === id ? prev.range : { r1: r, c1: c, r2: r, c2: c };
+      ds.selectCells({ shapeId: id, range: { r1: from.r1, c1: from.c1, r2: r, c2: c } });
+    }
     if (readOnly || !next.includes(id)) return;
     const frames = new Map<number, Shape>();
     for (const s of slide.shapes) if (next.includes(s.id) && xfrmOf(s)) frames.set(s.id, s);
@@ -308,6 +623,15 @@ export function Stage({
     if (s && takesText(s)) {
       ds.select([s.id]);
       ds.setEditing(s.id);
+      return;
+    }
+    // a cell of a table is typed in where it was double-clicked
+    const td = (e.target as HTMLElement).closest<HTMLElement>('td[data-r]');
+    if (s?.table && td) {
+      const at = firstEditable(s.table, Number(td.dataset.r), Number(td.dataset.c));
+      if (!at) return;
+      ds.select([s.id]);
+      ds.setEditingCell({ shapeId: s.id, ...at });
     }
   };
 
@@ -315,6 +639,25 @@ export function Stage({
     if (e.target !== e.currentTarget) return;
     const mod = e.ctrlKey || e.metaKey;
     const ids = selected.map((s) => s.id);
+    // the keys the notes' editor and the shell use are the deck's own while the slide has the focus
+    const sc = stageKeyCommand(e.nativeEvent);
+    if (sc) {
+      e.preventDefault();
+      if (isEnabled(sc)) void sc.run();
+      return;
+    }
+    if (mod && !e.shiftKey && !e.altKey && ['c', 'x', 'v', 'C', 'X', 'V'].includes(e.key)) {
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      if (k === 'v') {
+        if (!readOnly)
+          void (getClip()?.kind === 'slides' ? actions.pasteSlides() : actions.pasteShapes());
+      } else if (ids.length > 0) {
+        const skipped = actions.copyShapes(k === 'x' && !readOnly);
+        setNoticeFor(skipped > 0 ? selection : null);
+      }
+      return;
+    }
     const step = e.shiftKey ? NUDGE * 10 : NUDGE;
     const nudge = (dx: number, dy: number): void => {
       if (readOnly || ids.length === 0) return;
@@ -353,11 +696,23 @@ export function Stage({
       case 'Enter':
       case 'F2': {
         const only = selected.length === 1 ? selected[0] : undefined;
-        if (readOnly || !only || !takesText(only)) return;
+        if (readOnly || !only) return;
+        if (only.table) {
+          const g = cells && cells.shapeId === only.id ? normalizeRange(cells.range) : null;
+          const at = firstEditable(only.table, g?.r1 ?? 0, g?.c1 ?? 0);
+          if (!at) return;
+          ds.setEditingCell({ shapeId: only.id, ...at });
+          break;
+        }
+        if (!takesText(only)) return;
         ds.setEditing(only.id);
         break;
       }
       case 'Escape':
+        if (cropping) {
+          ds.setCropping(false);
+          break;
+        }
         if (selection.length === 0) return;
         ds.select([]);
         break;
@@ -395,7 +750,7 @@ export function Stage({
       ref={area}
       tabIndex={0}
       role="group"
-      aria-label={t('office.deck.stage', { n: index + 1, total: deck.slides.length })}
+      aria-label={stageLabel ?? t('office.deck.stage', { n: index + 1, total: deck.slides.length })}
       onKeyDown={onKeyDown}
     >
       <div
@@ -414,6 +769,7 @@ export function Stage({
           prompts
           pickable
           editingId={editing}
+          editingCell={editCell}
         >
           {selected.map((s) => {
             const f = xfrmOf(s);
@@ -432,7 +788,20 @@ export function Stage({
                   outlineWidth: 1.5 / scale,
                 }}
               >
-                {only && !readOnly && editing === null && (
+                {only && !readOnly && editing === null && cropping && only.picture && (
+                  <>
+                    {HANDLES.map((h) => (
+                      <div
+                        key={h}
+                        className={`pp-handle pp-crop pp-h-${h}`}
+                        data-crop={h}
+                        title={t('office.deck.cropHandle')}
+                        style={{ width: hs, height: hs, borderWidth: 1 / scale }}
+                      />
+                    ))}
+                  </>
+                )}
+                {only && !readOnly && editing === null && !cropping && (
                   <>
                     {HANDLES.map((h) => (
                       <div
@@ -440,6 +809,21 @@ export function Stage({
                         className={`pp-handle pp-h-${h}`}
                         data-handle={h}
                         style={{ width: hs, height: hs, borderWidth: 1 / scale }}
+                      />
+                    ))}
+                    {presetGeometry(s.geom, px(f.cx), px(f.cy), s.adj)?.handles.map((h, i) => (
+                      <div
+                        key={i}
+                        className="pp-adj"
+                        data-adj={i}
+                        title={t('office.deck.adjust')}
+                        style={{
+                          left: f.flipH ? px(f.cx) - h.x : h.x,
+                          top: f.flipV ? px(f.cy) - h.y : h.y,
+                          width: hs,
+                          height: hs,
+                          borderWidth: 1 / scale,
+                        }}
                       />
                     ))}
                     <div
@@ -464,9 +848,65 @@ export function Stage({
               }
             />
           ))}
-          {editShape && !readOnly && (
-            <TextEditor key={editSerial} ds={ds} shape={editShape} slideId={slideId} deck={deck} />
+          {editShape && !readOnly && !editCell && (
+            <ShapeEditor
+              key={editSerial}
+              ds={ds}
+              serial={editSerial}
+              shape={editShape}
+              slideId={slideId}
+              deck={deck}
+            />
           )}
+          {editShape && !readOnly && editCell && editShape.table && (
+            <CellEditor
+              key={editSerial}
+              ds={ds}
+              serial={editSerial}
+              shape={editShape}
+              cell={editCell}
+              slideId={slideId}
+              deck={deck}
+              box={box}
+            />
+          )}
+          {commentsOf(slide).map((c, n) => {
+            if (c.parentId !== undefined) return null;
+            const at = pinPoint(slide, c.anchor);
+            if (!at) return null;
+            const roots = commentsOf(slide).filter((x) => x.parentId === undefined);
+            const k = roots.indexOf(c) + 1;
+            return (
+              <button
+                key={c.id || n}
+                type="button"
+                className={
+                  'pp-pin' +
+                  (c.done ? ' pp-pin-done' : '') +
+                  (activeComment === c.id ? ' pp-pin-active' : '')
+                }
+                data-testid="deck-comment-pin"
+                aria-label={t('office.deck.commentPin', { n: k, author: c.author })}
+                title={`${c.author}: ${c.text}`}
+                style={{
+                  left: px(at.x),
+                  top: px(at.y),
+                  width: 22 / scale,
+                  height: 22 / scale,
+                  fontSize: 12 / scale,
+                  borderWidth: 1 / scale,
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={() => {
+                  ds.setActiveComment(c.id);
+                  ds.setPane('comments');
+                }}
+              >
+                {k}
+              </button>
+            );
+          })}
         </SlideRender>
       </div>
       <span className="sr-only" role="status" aria-live="polite">

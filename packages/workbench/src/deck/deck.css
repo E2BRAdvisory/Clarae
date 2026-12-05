@@ -334,6 +334,20 @@
   align-items: center;
   justify-content: center;
 }
+.pp-fit-slide {
+  display: contents;
+}
+/* The slide in front and, while a transition runs, the one it replaces: stacked, the same size. */
+.pp-layers {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.pp-layer {
+  position: absolute;
+  inset: 0;
+}
 .pp-presenter {
   flex: 1;
   min-height: 0;
@@ -381,4 +395,598 @@
   background: var(--mark);
   color: var(--text);
   font-size: 12px;
+}
+
+/* The pane at the right (format, selection) */
+.pp-side {
+  flex: none;
+  width: 280px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.pp-pane {
+  padding: 8px 12px 16px;
+  font-size: 12px;
+}
+.pp-pane-title {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pp-section {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.pp-section h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.pp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.pp-row > span:first-child {
+  min-width: 72px;
+  color: var(--text-muted);
+}
+.pp-row select {
+  flex: 1;
+  min-width: 0;
+}
+.pp-ends select {
+  flex: none;
+  width: auto;
+}
+.pp-hint {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+}
+.pp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+}
+.pp-num {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pp-num-label {
+  flex: none;
+  min-width: 56px;
+  color: var(--text-muted);
+}
+.pp-num-input {
+  width: 64px;
+  min-width: 0;
+}
+.pp-num-suffix {
+  color: var(--text-muted);
+}
+.pp-stops {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.pp-stop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0;
+}
+.pp-small {
+  min-width: 24px;
+  padding: 0 6px;
+}
+.pp-small[aria-pressed='true'],
+.pp-pane button[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.pp-layouts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pp-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
+  border: 2px solid transparent;
+  text-align: center;
+  font-size: 11px;
+}
+.pp-layout[aria-pressed='true'] {
+  border-color: var(--accent-bright);
+}
+.pp-layout-thumb {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+}
+.pp-layout-paper {
+  fill: var(--bg);
+}
+.pp-layout-ph {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-dasharray: 4 3;
+}
+.pp-sp {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pp-sp-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+}
+.pp-sp-row.selected {
+  background: var(--bg-active);
+}
+.pp-sp-row.off .pp-sp-name {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.pp-sp-name,
+.pp-sp-name-input {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+}
+.pp-sp-name-input {
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+/* Galleries and menus in the toolbar */
+.pp-gallery {
+  width: 320px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.pp-gallery h4,
+.pp-arrange h4 {
+  margin: 6px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.pp-gallery-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.pp-gallery-item {
+  padding: 2px;
+  min-width: 0;
+}
+.pp-gallery-fill {
+  fill: var(--bg-active);
+  stroke: var(--text);
+}
+.pp-gallery-open {
+  fill: none;
+  stroke: var(--text);
+}
+.pp-arrange-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+.pp-arrange button {
+  text-align: left;
+  font-size: 12px;
+}
+
+/* The sequence view */
+.pp-sorter {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 12px;
+  padding: 16px;
+  background: var(--bg-secondary);
+}
+.pp-sorter:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: -2px;
+}
+.pp-sorter-item {
+  position: relative;
+  flex: none;
+  padding: 18px 4px 4px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.pp-sorter-item.current {
+  border-color: var(--accent-bright);
+  background: var(--bg-active);
+}
+.pp-sorter-item.drop {
+  border-left-color: var(--accent);
+}
+.pp-sorter-item.hidden-slide {
+  opacity: 0.6;
+}
+.pp-sorter-end {
+  flex: 1;
+  min-width: 40px;
+  min-height: 80px;
+}
+.pp-sorter-end.drop {
+  border-left: 2px solid var(--accent);
+}
+.pp-hidden-mark {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  z-index: 1;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  font-size: 10px;
+  background: var(--mark);
+  color: var(--text);
+}
+.pp-thumb.active:not(.current) {
+  border-color: var(--border);
+}
+
+/* Handles of the preset's adjust values, and the cells picked in a table */
+.pp-adj {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  background: var(--mark);
+  border-style: solid;
+  border-color: var(--text);
+  transform: translate(-50%, -50%) rotate(45deg);
+  cursor: pointer;
+}
+.pp-cell-sel {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: -2px;
+}
+.pp-toolbar .pp-tool[aria-pressed='true'] {
+  background: var(--bg-active);
+}
+
+/* The pin of a comment on the slide: a numbered marker at its anchor */
+.pp-pin {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-style: solid;
+  border-color: var(--bg);
+  border-radius: 50% 50% 50% 0;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+.pp-pin-done {
+  background: var(--text-muted);
+}
+.pp-pin-active {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+.pp-pin:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+/* The handles of a crop: filled, so they read differently from the ones that resize */
+.pp-crop {
+  background: var(--accent-bright);
+  border-color: var(--bg);
+  border-radius: 1px;
+}
+
+/* The design pane: the themes and their colors and fonts */
+.pp-themes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pp-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+.pp-theme[aria-pressed='true'] {
+  border-color: var(--accent-bright);
+  outline: 2px solid var(--accent-bright);
+}
+.pp-theme-swatches {
+  display: flex;
+  gap: 2px;
+}
+.pp-theme-swatches span {
+  flex: 1;
+  height: 14px;
+  border: 1px solid var(--border);
+}
+.pp-theme-name {
+  font-weight: 600;
+}
+.pp-theme-fonts {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.pp-theme-colors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+
+/* Video and sound (ADR-0086): the poster in the editor, the player in the presentation */
+.pp-mp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+}
+.pp-mp img,
+.pp-mp-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.pp-mp-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--text-muted);
+  box-sizing: border-box;
+}
+.pp-mp-face:has(img) {
+  border: 0;
+}
+.pp-mp-glyph,
+.pp-mp-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--text);
+}
+.pp-mp-glyph {
+  pointer-events: none;
+  opacity: 0.9;
+}
+.pp-mp-play {
+  cursor: pointer;
+}
+.pp-mp-play:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+.pp-mp-el {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-secondary);
+}
+.pp-mp-note {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  text-align: center;
+  background: var(--bg);
+  color: var(--text);
+  border-top: 1px solid var(--border);
+}
+.pp-mp-trial {
+  position: relative;
+  inset: auto;
+  height: auto;
+  min-height: 56px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.pp-mp-trial.pp-mp-video {
+  aspect-ratio: 16 / 9;
+}
+.pp-mp-trial .pp-mp-bar {
+  position: relative;
+  height: 40px;
+}
+.pp-mp-trial .pp-mp-face {
+  position: relative;
+  min-height: 56px;
+}
+.pp-mp-trial .pp-mp-note {
+  position: relative;
+}
+.pp-mp-trial.pp-mp-audio .pp-mp-face {
+  display: none;
+}
+
+/* The schema view (ADR-0087): the outline of the master and its layouts, the part on the stage, the panes */
+.pp-master {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pp-master-note {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.pp-master-outline {
+  flex: none;
+  width: 204px;
+  overflow-y: auto;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.pp-master-outline ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pp-mo-layout {
+  padding-left: 12px;
+}
+.pp-mo-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 11px;
+  cursor: pointer;
+}
+.pp-mo-item[aria-current='true'] {
+  border-color: var(--accent-bright);
+  background: var(--bg-active);
+}
+.pp-mo-item:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+.pp-mo-item[draggable='true'] {
+  cursor: grab;
+}
+.pp-mo-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-part {
+  border-bottom: 1px solid var(--border);
+}
+.pp-part input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Charts (ADR-0081): on the slide, the gallery of the toolbar and the data grid of the pane */
+.pp-chart svg {
+  display: block;
+}
+.pp-chart-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  max-width: 340px;
+}
+.pp-chart-gallery h4 {
+  margin: 0 0 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.pp-chart-gallery-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pp-chart-kind {
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  cursor: pointer;
+}
+.pp-chart-kind:hover,
+.pp-chart-kind:focus-visible {
+  border-color: var(--accent-bright);
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+.pp-chart-scroll {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+}
+.pp-chart-data table {
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.pp-chart-data th,
+.pp-chart-data td {
+  padding: 1px;
+  border: 1px solid var(--border);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.pp-chart-data input[type='text'] {
+  width: 76px;
+  box-sizing: border-box;
+  font-size: 11px;
+}
+.pp-chart-data input.pp-chart-num {
+  width: 56px;
+  text-align: right;
+}
+.pp-chart-x {
+  padding: 0 4px;
+  line-height: 1.2;
 }

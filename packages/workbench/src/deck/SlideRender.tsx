@@ -2,10 +2,22 @@
 // own units (1 px = 9525 EMU) scaled as a whole. Used by the stage, the thumbnails and the
 // presentation, so what is edited is what is shown. Shapes the model does not edit are drawn as
 // placeholders and kept as they are.
-import { memo, useId, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import {
+  lazy,
+  memo,
+  Suspense,
+  useId,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
+import { CAP_CSS, alphaOf, colorCss, fillCss, svgGradient, type SvgGradient } from './fill';
 import { presetPath } from './geometry';
+import { presetGeometry } from './presets';
+import { Icon } from '../shell/icons';
 import type { MediaCache } from './media';
+import { MediaPlayer } from './MediaPlayer';
 import {
   FALLBACK_INK,
   FALLBACK_PAPER,
@@ -20,7 +32,7 @@ import {
   resolveRun,
   xfrmOf,
   type Deck,
-  type Fill,
+  type Line,
   type Paragraph,
   type Shape,
   type Slide,
@@ -28,6 +40,10 @@ import {
   type TextLevel,
   type Theme,
 } from './model';
+
+/** The charts are a chunk of their own (the drawing, the layout, the model): loaded when a slide has one. */
+export const loadChartNode = () => import('./ChartNode');
+const ChartNode = lazy(loadChartNode);
 
 const PT_PX = 96 / 72;
 const DASH: Record<string, number[]> = {
@@ -40,13 +56,22 @@ const DASH: Record<string, number[]> = {
   lgDashDot: [8, 3, 1, 3],
 };
 
+/** A slide shown for real (the presentation): its media play; `autoStart` is true once the slide is in place. */
+export interface LiveShow {
+  autoStart: boolean;
+}
+
 interface Ctx {
+  /** Set while presenting: video and sound play; else they are drawn as their poster. */
+  live: LiveShow | undefined;
   theme: Theme;
   media: MediaCache;
   owner: string;
   slideNo: number;
   prompts: boolean;
   editingId: number | null;
+  /** With `editingId` a table: the cell whose text the editor shows (its own text is hidden meanwhile). */
+  editingCell: { r: number; c: number } | null;
   opaqueLabel: (label: string) => string;
   promptText: string;
   /** The shapes of the slide itself are the ones that can be picked. */
@@ -56,15 +81,58 @@ interface Ctx {
 const paper = (theme: Theme): string => colorHex(theme, { scheme: 'bg1' }, FALLBACK_PAPER);
 const ink = (theme: Theme): string => colorHex(theme, { scheme: 'tx1' }, FALLBACK_INK);
 
-function fillColor(theme: Theme, fill: Fill | undefined, fallback: string): string {
-  if (!fill) return fallback;
-  if (fill.type === 'none') return 'none';
-  if (fill.type === 'solid') return colorHex(theme, fill.color, fallback);
-  return 'currentColor'; // gradient, picture, pattern: kept, drawn as a tint
-}
-
 function hasText(body: TextBody | undefined): boolean {
   return !!body?.paragraphs.some((p) => paragraphText(p) !== '' || p.runs.some((r) => r.field));
+}
+
+const MARKER_SIZE: Record<string, number> = { sm: 4, med: 6, lg: 9 };
+
+/** The end of a line: a triangle, an arrow, a diamond, an oval... in a box 6 wide, pointing right. */
+function Marker({
+  id,
+  type,
+  color,
+  opacity,
+  w,
+  len,
+}: {
+  id: string;
+  type: string;
+  color: string;
+  opacity: number;
+  w: string | undefined;
+  len: string | undefined;
+}) {
+  const mw = MARKER_SIZE[w ?? 'med'] ?? 6;
+  const ml = MARKER_SIZE[len ?? 'med'] ?? 6;
+  const round = type === 'oval' || type === 'diamond';
+  const shape =
+    type === 'oval' ? (
+      <circle cx="3" cy="3" r="3" fill={color} />
+    ) : type === 'diamond' ? (
+      <path d="M0 3L3 0L6 3L3 6Z" fill={color} />
+    ) : type === 'arrow' ? (
+      <path d="M0 0L6 3L0 6" fill="none" stroke={color} strokeWidth="1" />
+    ) : type === 'stealth' ? (
+      <path d="M0 0L6 3L0 6L1.5 3Z" fill={color} />
+    ) : (
+      <path d="M0 0L6 3L0 6Z" fill={color} />
+    );
+  return (
+    <marker
+      id={id}
+      viewBox="0 0 6 6"
+      markerWidth={ml}
+      markerHeight={mw}
+      refX={round ? 3 : 5}
+      refY="3"
+      orient="auto-start-reverse"
+      markerUnits="strokeWidth"
+      opacity={opacity}
+    >
+      {shape}
+    </marker>
+  );
 }
 
 function Geometry({ shape, ctx, w, h }: { shape: Shape; ctx: Ctx; w: number; h: number }) {
@@ -73,18 +141,35 @@ function Geometry({ shape, ctx, w, h }: { shape: Shape; ctx: Ctx; w: number; h: 
   const lineGeom = isLineGeom(geom);
   const { theme } = ctx;
   const accent = colorHex(theme, { scheme: 'accent1' }, '#4472C4');
-  const fill = lineGeom
-    ? 'none'
-    : fillColor(theme, shape.fill, shape.kind === 'shape' ? accent : 'none');
+  const gen = presetGeometry(geom, w, h, shape.adj);
+  const paths = gen?.paths ?? [{ d: presetPath(geom, w, h), fill: true, stroke: true }];
+  const f = lineGeom ? undefined : shape.fill;
+  let fill: string;
+  let fillOpacity: number | undefined;
+  let grad: SvgGradient | null = null;
+  if (lineGeom || f?.type === 'none') fill = 'none';
+  else if (!f) fill = shape.kind === 'shape' ? accent : 'none';
+  else if (f.type === 'solid') {
+    fill = colorHex(theme, f.color, accent);
+    if (alphaOf(f.color) < 1) fillOpacity = alphaOf(f.color);
+  } else if (f.type === 'gradient' && f.gradient) {
+    grad = svgGradient(theme, f.gradient);
+    fill = `url(#${markers}-g)`;
+  } else {
+    fill = 'currentColor'; // a picture or pattern fill: kept, drawn as a tint
+    fillOpacity = 0.2;
+  }
   const ln = shape.line;
+  const openPath = lineGeom || paths.every((p) => !p.fill);
   const stroke =
     ln?.none === true
       ? 'none'
       : ln
         ? colorHex(theme, ln.color, ink(theme))
-        : lineGeom
+        : openPath
           ? ink(theme)
           : 'none';
+  const strokeOpacity = ln?.color && alphaOf(ln.color) < 1 ? alphaOf(ln.color) : undefined;
   const sw = ln?.width ? Math.max(px(ln.width), 0.5) : 1.33;
   const dash = ln?.dash ? DASH[ln.dash]?.map((n) => n * sw).join(' ') : undefined;
   const t = xfrmOf(shape);
@@ -94,38 +179,65 @@ function Geometry({ shape, ctx, w, h }: { shape: Shape; ctx: Ctx; w: number; h: 
   ]
     .join(' ')
     .trim();
-  const d = presetPath(geom, w, h);
   const arrow = (end: string | undefined): boolean => !!end && end !== 'none';
   if (fill === 'none' && stroke === 'none') return null;
+  const ends = openPath && stroke !== 'none';
   return (
     <svg className="pp-geom" width={w} height={h} viewBox={`0 0 ${w} ${h}`} overflow="visible">
-      {lineGeom && (arrow(ln?.head) || arrow(ln?.tail)) && (
-        <defs>
-          <marker
-            id={`${markers}-m`}
-            markerWidth="6"
-            markerHeight="6"
-            refX="5"
-            refY="3"
-            orient="auto-start-reverse"
-            markerUnits="strokeWidth"
-          >
-            <path d="M0 0L6 3L0 6Z" fill={stroke} />
-          </marker>
-        </defs>
-      )}
+      <defs>
+        {grad &&
+          (grad.kind === 'linear' ? (
+            <linearGradient id={`${markers}-g`} x1={grad.x1} y1={grad.y1} x2={grad.x2} y2={grad.y2}>
+              {grad.stops.map((s, i) => (
+                <stop key={i} offset={s.offset} stopColor={s.color} stopOpacity={s.opacity} />
+              ))}
+            </linearGradient>
+          ) : (
+            <radialGradient id={`${markers}-g`} cx="0.5" cy="0.5" r="0.5">
+              {grad.stops.map((s, i) => (
+                <stop key={i} offset={s.offset} stopColor={s.color} stopOpacity={s.opacity} />
+              ))}
+            </radialGradient>
+          ))}
+        {ends && arrow(ln?.head) && (
+          <Marker
+            id={`${markers}-h`}
+            type={ln!.head!}
+            color={stroke}
+            opacity={strokeOpacity ?? 1}
+            w={ln?.headW}
+            len={ln?.headLen}
+          />
+        )}
+        {ends && arrow(ln?.tail) && (
+          <Marker
+            id={`${markers}-t`}
+            type={ln!.tail!}
+            color={stroke}
+            opacity={strokeOpacity ?? 1}
+            w={ln?.tailW}
+            len={ln?.tailLen}
+          />
+        )}
+      </defs>
       <g transform={flip || undefined} color={ink(theme)}>
-        {lineGeom && <path d={d} fill="none" stroke="transparent" strokeWidth={14} />}
-        <path
-          d={d}
-          fill={fill}
-          fillOpacity={fill === 'currentColor' ? 0.2 : undefined}
-          stroke={stroke}
-          strokeWidth={stroke === 'none' ? undefined : sw}
-          strokeDasharray={dash}
-          markerStart={lineGeom && arrow(ln?.head) ? `url(#${markers}-m)` : undefined}
-          markerEnd={lineGeom && arrow(ln?.tail) ? `url(#${markers}-m)` : undefined}
-        />
+        {lineGeom && <path d={paths[0]!.d} fill="none" stroke="transparent" strokeWidth={14} />}
+        {paths.map((p, i) => (
+          <path
+            key={i}
+            d={p.d}
+            fill={p.fill ? fill : 'none'}
+            fillOpacity={p.fill ? fillOpacity : undefined}
+            stroke={p.stroke ? stroke : 'none'}
+            strokeOpacity={p.stroke ? strokeOpacity : undefined}
+            strokeWidth={stroke === 'none' || !p.stroke ? undefined : sw}
+            strokeDasharray={dash}
+            strokeLinecap={ln?.cap ? CAP_CSS[ln.cap] : undefined}
+            strokeLinejoin={ln?.join === 'round' || ln?.join === 'bevel' ? ln.join : undefined}
+            markerStart={ends && !p.fill && arrow(ln?.head) ? `url(#${markers}-h)` : undefined}
+            markerEnd={ends && !p.fill && arrow(ln?.tail) ? `url(#${markers}-t)` : undefined}
+          />
+        ))}
       </g>
     </svg>
   );
@@ -203,13 +315,28 @@ function ParaView({
   const first = resolveRun(ctx.theme, lvl, p.runs.find((r) => !r.break) ?? {});
   const marL = p.marL ?? lvl.marL ?? 0;
   const indent = p.indent ?? lvl.indent ?? (bullet ? -342900 : 0);
+  const sizePx = (first.size / 100) * PT_PX;
+  // a spacing is a multiple of the line (of 1.2 times the size, as the lines are drawn) or points
+  const lineSpacing = p.lineSpacing ?? lvl.lineSpacing;
+  const gap = (s: Paragraph['spaceBefore']): number =>
+    s?.pts !== undefined
+      ? (s.pts / 100) * PT_PX
+      : s?.pct !== undefined
+        ? (s.pct / 100000) * sizePx * 1.2
+        : 0;
+  const lineHeight =
+    lineSpacing?.pts !== undefined
+      ? `${(lineSpacing.pts / 100) * PT_PX}px`
+      : ((lineSpacing?.pct ?? 100000) / 100000) * 1.2;
   const style: CSSProperties = {
     margin: 0,
+    marginTop: gap(p.spaceBefore ?? lvl.spaceBefore) || undefined,
+    marginBottom: gap(p.spaceAfter ?? lvl.spaceAfter) || undefined,
     paddingLeft: px(marL + (bullet && marL === 0 && indent < 0 ? -indent : 0)),
     textIndent: px(indent),
     textAlign: ALIGN[p.align ?? lvl.align ?? 'l'],
-    lineHeight: 1.2,
-    minHeight: `${(first.size / 100) * PT_PX * 1.2}px`,
+    lineHeight,
+    minHeight: typeof lineHeight === 'string' ? lineHeight : `${sizePx * lineHeight}px`,
   };
   return (
     <p className="pp-para" style={style}>
@@ -320,6 +447,60 @@ function PictureNode({ shape, ctx, w, h }: { shape: Shape; ctx: Ctx; w: number; 
   );
 }
 
+/** A video or sound: its poster (an icon without one), with a play mark while editing; it plays when `live`. */
+function MediaNode({ shape, ctx }: { shape: Shape; ctx: Ctx }) {
+  const { t } = useTranslation();
+  const info = shape.media;
+  if (!info) return null;
+  if (ctx.live)
+    return (
+      <MediaPlayer
+        shape={shape}
+        owner={ctx.owner}
+        media={ctx.media}
+        variant="show"
+        autoStart={ctx.live.autoStart}
+      />
+    );
+  const poster = ctx.media.posterFor(ctx.owner, shape);
+  const label =
+    info.alt || info.name || t(`office.deck.media.${info.kind === 'audio' ? 'audio' : 'video'}`);
+  return (
+    <div className={`pp-mp pp-mp-static pp-mp-${info.kind}`} role="img" aria-label={label}>
+      {poster ? (
+        <img src={poster} alt="" draggable={false} />
+      ) : (
+        <div className="pp-mp-face">
+          <Icon name="media" size={32} />
+        </div>
+      )}
+      {ctx.prompts && (
+        <span className="pp-mp-glyph" aria-hidden="true">
+          <Icon name="play" size={22} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+const BORDER_STYLE: Record<string, string> = {
+  dash: 'dashed',
+  sysDash: 'dashed',
+  lgDash: 'dashed',
+  dot: 'dotted',
+  sysDot: 'dotted',
+  dashDot: 'dashed',
+  lgDashDot: 'dashed',
+};
+
+/** The CSS of one side of a cell: the line the file gives it, or the thin ink line a table starts with. */
+function sideCss(ctx: Ctx, line: Line | undefined, fallback: string): string {
+  if (!line) return fallback;
+  if (line.none) return 'none';
+  const wpx = line.width ? Math.max(px(line.width), 0.5) : 1;
+  return `${wpx}px ${BORDER_STYLE[line.dash ?? ''] ?? 'solid'} ${colorCss(ctx.theme, line.color, ink(ctx.theme))}`;
+}
+
 function TableNode({ shape, ctx }: { shape: Shape; ctx: Ctx }) {
   const tb = shape.table;
   if (!tb) return null;
@@ -338,11 +519,31 @@ function TableNode({ shape, ctx }: { shape: Shape; ctx: Ctx }) {
               c.hMerge || c.vMerge ? null : (
                 <td
                   key={ci}
+                  data-r={ri}
+                  data-c={ci}
                   colSpan={c.gridSpan}
                   rowSpan={c.rowSpan}
-                  style={{ border: line, padding: '4px 8px', verticalAlign: 'top' }}
+                  style={{
+                    borderTop: sideCss(ctx, c.borders?.t, line),
+                    borderBottom: sideCss(ctx, c.borders?.b, line),
+                    borderLeft: sideCss(ctx, c.borders?.l, line),
+                    borderRight: sideCss(ctx, c.borders?.r, line),
+                    background: c.fill ? fillCss(ctx.theme, c.fill, 'transparent') : undefined,
+                    padding: '4px 8px',
+                    verticalAlign: 'top',
+                  }}
                 >
-                  <Paras body={c.text} ctx={ctx} noLevels />
+                  <div
+                    style={
+                      ctx.editingId === shape.id &&
+                      ctx.editingCell?.r === ri &&
+                      ctx.editingCell.c === ci
+                        ? { visibility: 'hidden' }
+                        : undefined
+                    }
+                  >
+                    <Paras body={c.text} ctx={ctx} noLevels />
+                  </div>
                 </td>
               ),
             )}
@@ -375,6 +576,16 @@ function ShapeNode({ shape, ctx, top }: { shape: Shape; ctx: Ctx; top: boolean }
       break;
     case 'table':
       body = <TableNode shape={shape} ctx={ctx} />;
+      break;
+    case 'media':
+      body = <MediaNode shape={shape} ctx={ctx} />;
+      break;
+    case 'chart':
+      body = (
+        <Suspense fallback={<div className="pp-missing" />}>
+          {shape.chart && <ChartNode chart={shape.chart} theme={ctx.theme} width={w} height={h} />}
+        </Suspense>
+      );
       break;
     case 'opaque':
       body = (
@@ -419,6 +630,7 @@ function ShapeNode({ shape, ctx, top }: { shape: Shape; ctx: Ctx; top: boolean }
       className={`pp-shape pp-${shape.kind}`}
       style={style}
       data-shape-id={pick ? shape.id : undefined}
+      data-sid={top ? shape.id : undefined}
     >
       {body}
     </div>
@@ -438,6 +650,9 @@ export interface SlideRenderProps {
   /** Mark the slide's shapes so the stage can pick them. */
   pickable?: boolean;
   editingId?: number | null;
+  editingCell?: { r: number; c: number } | null;
+  /** The presentation: media play (see LiveShow). */
+  live?: LiveShow;
   /** Drawn on top, in slide units (selection, guides). */
   children?: ReactNode;
 }
@@ -451,21 +666,25 @@ function SlideRenderImpl({
   prompts = false,
   pickable = false,
   editingId = null,
+  editingCell = null,
+  live,
   children,
 }: SlideRenderProps) {
   const { t } = useTranslation();
   useSyncExternalStore(media.subscribe, media.getVersion); // redraw when an image arrives
   const found = layoutOf(deck, slide.layoutId);
   const base: Omit<Ctx, 'owner' | 'pickable'> = {
+    live,
     theme: deck.theme,
     media,
     slideNo: index + 1,
     prompts,
     editingId,
+    editingCell,
     opaqueLabel: (label) => t('office.deck.opaque', { label: label || '?' }),
     promptText: t('office.deck.prompt'),
   };
-  const bg = fillColor(
+  const bg = fillCss(
     deck.theme,
     slide.background ?? found?.layout.background ?? found?.master.background,
     paper(deck.theme),
@@ -489,7 +708,7 @@ function SlideRenderImpl({
           width: W,
           height: H,
           transform: `scale(${scale})`,
-          background: bg === 'none' || bg === 'currentColor' ? paper(deck.theme) : bg,
+          background: bg,
         }}
       >
         {found && found.layout.showMasterShapes && under(found.master.shapes, found.master.id)}
@@ -523,5 +742,7 @@ export const SlideRender = memo(
     a.prompts === b.prompts &&
     a.pickable === b.pickable &&
     a.editingId === b.editingId &&
+    a.editingCell === b.editingCell &&
+    a.live === b.live &&
     a.children === b.children,
 );

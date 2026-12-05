@@ -10,7 +10,7 @@ import type { OfficeExporter } from '../office/exporters';
 import type { MediaCache } from './media';
 import { px, type Deck } from './model';
 import { shownSlides } from './Present';
-import { SlideRender } from './SlideRender';
+import { SlideRender, loadChartNode } from './SlideRender';
 
 /** The longest the export waits for the pictures of the slides. */
 const MEDIA_WAIT_MS = 10_000;
@@ -34,6 +34,9 @@ async function printDeck(deck: Deck, media: MediaCache): Promise<void> {
   const box = document.createElement('div');
   const root = createRoot(box);
   const slides = shownSlides(deck);
+  // a chart is drawn by a chunk loaded on demand: it is there before the pages are laid out
+  const charts = slides.some((i) => deck.slides[i]!.shapes.some((s) => s.kind === 'chart'));
+  if (charts) await loadChartNode();
   flushSync(() =>
     root.render(
       createElement(
@@ -49,6 +52,7 @@ async function printDeck(deck: Deck, media: MediaCache): Promise<void> {
       ),
     ),
   );
+  if (charts) await new Promise<void>((resolve) => setTimeout(resolve, 100));
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
