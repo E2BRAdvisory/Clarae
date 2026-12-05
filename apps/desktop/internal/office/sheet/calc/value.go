@@ -25,6 +25,8 @@ const (
 	Err
 	Arr
 	Ref
+	// Fn is a lambda, which only exists while a formula is being evaluated (LAMBDA, LET).
+	Fn
 )
 
 // ErrCode identifies an error value.
@@ -89,6 +91,7 @@ func (a *Array) At(r, c int) Value { return a.V[r*a.Cols+c] }
 type ext struct {
 	arr *Array
 	ref *Range
+	fn  *lambda
 }
 
 // Value is a cell value or an intermediate result.

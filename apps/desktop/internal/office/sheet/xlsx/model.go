@@ -130,10 +130,25 @@ type Sheet struct {
 	Dirty       bool
 	FreezeDirty bool
 
-	doc *rawDoc
+	doc     *rawDoc
+	dvCache struct {
+		src []byte
+		val []Validation
+	}
+	cfCache struct {
+		sig []cfSig
+		val []CFBlock
+	}
+	// Comments (legacy notes) and what the sheet remembers about their parts.
+	notes      []Note
+	notesDirty bool
+	nst        *notesState
+	legacyRID  string
+	hasThreads bool
 	// Features found in the raw part, for the structural operations.
 	hasDrawing, hasComments, hasPivot, hasBreaksRows, hasBreaksCols, hasExtRefs bool
-	tableParts                                                                  []string // table part names
+	dr                                                                          *drawState // the charts of the sheet (drawing.go)
+	tableParts                                                                  []string   // table part names
 	protected                                                                   bool
 }
 
@@ -144,6 +159,7 @@ type DefinedName struct {
 	Text       string
 	Node       formula.Node
 	Hidden     bool
+	Comment    string
 	Extra      []xml.Attr
 }
 
@@ -173,10 +189,21 @@ type Workbook struct {
 	tables map[string][]byte
 	pkg    *opc.Package
 
+	personsPart string // the part that names the authors of threaded comments
+
 	sst      []string
 	sstNew   []string
 	sstIndex map[string]int32
 	sstPart  string
+
+	// pivot tables (pivot.go)
+	pivots        []*Pivot
+	caches        []*Cache
+	pivotRemoved  []*Pivot
+	cacheRemoved  []*Cache
+	pivotsLoaded  bool
+	pivotsChanged bool
+	pcRIDs        map[int]string
 
 	wbDoc     *rawDoc
 	wbPart    string

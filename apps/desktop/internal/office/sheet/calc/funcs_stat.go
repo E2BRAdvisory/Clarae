@@ -309,7 +309,7 @@ func registerStat() {
 		return numResult(sumOf(v) / float64(len(v)))
 	}
 	reg("AVERAGEIF", 2, 3, func(c *Ctx, a []Value) Value { return c.condAgg(a, true, avg, false) })
-	reg("AVERAGEIFS", 3, -1, func(c *Ctx, a []Value) Value { return c.condAgg(a, true, avg, true) }) //nolint:misspell // bounded by the grid or XLSX limits
+	reg("AVERAGEIFS", 3, -1, func(c *Ctx, a []Value) Value { return c.condAgg(a, true, avg, true) })
 	reg("MAXIFS", 3, -1, func(c *Ctx, a []Value) Value {
 		return c.condAgg(a, true, func(v []float64) Value {
 			if len(v) == 0 {

@@ -419,7 +419,7 @@ func TestExcelFixture(t *testing.T) {
 			t.Errorf("%v: %q became %q", ref, a, b)
 		}
 	}
-	if d, _ := s2.Cell("Sales", 5, 0); d.Formula != "=LAMBDA(1)" {
+	if d, _ := s2.Cell("Sales", 5, 0); d.Formula != "=_XLFN.CUBEVALUE(1)" {
 		t.Fatalf("formula text: %s", d.Formula)
 	}
 	// Structural edits on a sheet with conditional formatting keep it up to date.

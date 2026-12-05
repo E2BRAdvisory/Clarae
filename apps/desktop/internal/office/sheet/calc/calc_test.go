@@ -9,8 +9,9 @@ import (
 )
 
 type fakeSrc struct {
-	cells map[[3]int]Value
-	names map[string]string
+	cells  map[[3]int]Value
+	names  map[string]string
+	parsed map[string]formula.Node
 }
 
 func (f *fakeSrc) Cell(s, r, c int) Value { return f.cells[[3]int{s, r, c}] }
@@ -34,7 +35,14 @@ func (f *fakeSrc) UsedRange(s int) (int, int) {
 }
 func (f *fakeSrc) DefinedName(n string, s int) (formula.Node, int, bool) {
 	if t, ok := f.names[n]; ok {
-		node, _ := formula.Parse(t)
+		if f.parsed == nil {
+			f.parsed = map[string]formula.Node{}
+		}
+		node, done := f.parsed[t]
+		if !done {
+			node, _ = formula.Parse(t)
+			f.parsed[t] = node
+		}
 		return node, 0, true
 	}
 	return nil, 0, false
@@ -117,10 +125,10 @@ func abs(f float64) float64 {
 
 func TestUnsupportedAndExternal(t *testing.T) {
 	c := &Ctx{Src: newSrc()}
-	n, _ := formula.Parse("LAMBDA(1)")
+	n, _ := formula.Parse("CUBEVALUE(1)")
 	EvalFormula(c, n)
 	if !c.Unsupported {
-		t.Fatal("LAMBDA must be flagged unsupported")
+		t.Fatal("an unknown function must be flagged unsupported")
 	}
 	c = &Ctx{Src: newSrc()}
 	n, _ = formula.Parse("WEBSERVICE(\"http://x\")")

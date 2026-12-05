@@ -16,6 +16,9 @@ type PrintOptions struct {
 // intersection operator; the text of a cell is kept as typed and printed only when it is rewritten.
 func Print(n Node, opt PrintOptions) string {
 	var b strings.Builder
+	if opt.File {
+		n = fileParams(n)
+	}
 	printNode(&b, n, opt)
 	return b.String()
 }
@@ -45,7 +48,21 @@ func printNode(b *strings.Builder, n Node, opt PrintOptions) {
 			b.WriteString(QuoteSheet(t.Sheet))
 			b.WriteByte('!')
 		}
-		b.WriteString(t.Name)
+		if opt.File {
+			b.WriteString(t.Name)
+		} else {
+			b.WriteString(strings.TrimPrefix(t.Name, ParamPrefix))
+		}
+	case *Invoke:
+		printOperand(b, t.Fn, opt)
+		b.WriteByte('(')
+		for i, a := range t.Args {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			printNode(b, a, opt)
+		}
+		b.WriteByte(')')
 	case *Unary:
 		b.WriteByte(t.Op)
 		printNode(b, t.X, opt)
@@ -102,6 +119,127 @@ func printNode(b *strings.Builder, n Node, opt PrintOptions) {
 	case *Struct:
 		b.WriteString(t.Text)
 	}
+}
+
+// fileParams puts the _xlpm. prefix, which a file wants, on the variables of LET and the parameters of
+// LAMBDA and on their uses. A tree without either is returned as it is.
+func fileParams(n Node) Node {
+	has := false
+	Walk(n, func(x Node) {
+		if c, ok := x.(*Call); ok && (c.Name == "LET" || c.Name == "LAMBDA") {
+			has = true
+		}
+	})
+	if !has {
+		return n
+	}
+	return prefixScope(n, nil)
+}
+
+func prefixScope(n Node, scope map[string]bool) Node {
+	pre := func(name string) string {
+		if strings.HasPrefix(strings.ToLower(name), ParamPrefix) {
+			return name
+		}
+		return ParamPrefix + name
+	}
+	key := func(name string) string { return strings.ToUpper(strings.TrimPrefix(name, ParamPrefix)) }
+	with := func(names ...string) map[string]bool {
+		out := make(map[string]bool, len(scope)+len(names))
+		for k := range scope {
+			out[k] = true
+		}
+		for _, nm := range names {
+			out[key(nm)] = true
+		}
+		return out
+	}
+	switch t := n.(type) {
+	case *Name:
+		if !t.HasSheet && scope[key(t.Name)] {
+			return &Name{Name: pre(t.Name)}
+		}
+		return n
+	case *Call:
+		args := make([]Node, len(t.Args))
+		sc := scope
+		switch t.Name {
+		case "LET":
+			for i, a := range t.Args {
+				if i%2 == 0 && i < len(t.Args)-1 {
+					if nm, ok := a.(*Name); ok && !nm.HasSheet {
+						args[i] = &Name{Name: pre(nm.Name)}
+						// the value is read before the variable exists; the next ones see it
+						if i+1 < len(t.Args) {
+							args[i+1] = prefixScope(t.Args[i+1], sc)
+						}
+						sc = withScope(sc, key(nm.Name))
+						continue
+					}
+				}
+				if args[i] == nil {
+					args[i] = prefixScope(a, sc)
+				}
+			}
+		case "LAMBDA":
+			var names []string
+			for i, a := range t.Args {
+				if nm, ok := a.(*Name); ok && i < len(t.Args)-1 && !nm.HasSheet {
+					names = append(names, nm.Name)
+				}
+			}
+			inner := with(names...)
+			for i, a := range t.Args {
+				if nm, ok := a.(*Name); ok && i < len(t.Args)-1 && !nm.HasSheet {
+					args[i] = &Name{Name: pre(nm.Name)}
+				} else {
+					args[i] = prefixScope(a, inner)
+				}
+			}
+		default:
+			for i, a := range t.Args {
+				args[i] = prefixScope(a, scope)
+			}
+		}
+		out := &Call{Name: t.Name, Args: args, Spelling: t.Spelling}
+		if scope[key(t.Name)] {
+			out.Spelling = pre(strings.ToLower(t.Name))
+		}
+		return out
+	case *Invoke:
+		args := make([]Node, len(t.Args))
+		for i, a := range t.Args {
+			args[i] = prefixScope(a, scope)
+		}
+		return &Invoke{Fn: prefixScope(t.Fn, scope), Args: args}
+	case *Unary:
+		return &Unary{Op: t.Op, X: prefixScope(t.X, scope)}
+	case *Percent:
+		return &Percent{X: prefixScope(t.X, scope)}
+	case *Paren:
+		return &Paren{X: prefixScope(t.X, scope)}
+	case *Binary:
+		return &Binary{Op: t.Op, L: prefixScope(t.L, scope), R: prefixScope(t.R, scope)}
+	case *Array:
+		rows := make([][]Node, len(t.Rows))
+		for i, row := range t.Rows {
+			rows[i] = make([]Node, len(row))
+			for j, e := range row {
+				rows[i][j] = prefixScope(e, scope)
+			}
+		}
+		return &Array{Rows: rows}
+	}
+	return n
+}
+
+func withScope(scope map[string]bool, name string) map[string]bool {
+	out := make(map[string]bool, len(scope)+1)
+	for k := range scope {
+		out[k] = true
+	}
+	out[name] = true
+	return out
 }
 
 func formatNumber(v float64) string {

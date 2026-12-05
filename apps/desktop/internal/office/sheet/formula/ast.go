@@ -84,6 +84,12 @@ type (
 	// Struct is a structured table reference (Table1[Col], [@Col]) kept as written. It parses but
 	// the evaluator does not support it.
 	Struct struct{ Text string }
+	// Invoke calls the result of an expression: LAMBDA(x,x+1)(3). Fn is a Call (or any expression that
+	// gives a lambda) and Args the arguments of the call.
+	Invoke struct {
+		Fn   Node
+		Args []Node
+	}
 )
 
 // Values of Ref.Whole.
@@ -107,6 +113,7 @@ func (*Call) isNode()     {}
 func (*Array) isNode()    {}
 func (*Paren) isNode()    {}
 func (*Struct) isNode()   {}
+func (*Invoke) isNode()   {}
 
 // IsExternal tells whether the reference points into another workbook.
 func (r *Ref) IsExternal() bool { return r.Book != "" }
@@ -219,6 +226,24 @@ func Transform(n Node, fn func(Node) Node) Node {
 		if args != nil {
 			return fn(&Call{Name: t.Name, Args: args, Spelling: t.Spelling})
 		}
+	case *Invoke:
+		callee := Transform(t.Fn, fn)
+		var args []Node
+		for i, a := range t.Args {
+			na := Transform(a, fn)
+			if na != a && args == nil {
+				args = append([]Node(nil), t.Args...)
+			}
+			if args != nil {
+				args[i] = na
+			}
+		}
+		if callee != t.Fn || args != nil {
+			if args == nil {
+				args = t.Args
+			}
+			return fn(&Invoke{Fn: callee, Args: args})
+		}
 	case *Array:
 		changed := false
 		rows := make([][]Node, len(t.Rows))
@@ -255,6 +280,11 @@ func Walk(n Node, fn func(Node)) {
 		Walk(t.L, fn)
 		Walk(t.R, fn)
 	case *Call:
+		for _, a := range t.Args {
+			Walk(a, fn)
+		}
+	case *Invoke:
+		Walk(t.Fn, fn)
 		for _, a := range t.Args {
 			Walk(a, fn)
 		}

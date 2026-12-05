@@ -180,7 +180,7 @@ func TestEditPreservesUnknown(t *testing.T) {
 	}
 	parts := partsOf(t, out)
 	sheet := string(parts["xl/worksheets/sheet1.xml"])
-	for _, want := range []string{"mc:Ignorable=\"x14ac xr xr2 xr3\"", "<conditionalFormatting sqref=\"B2:B4\">", "<dataValidations count=\"1\">", "<hyperlink ref=\"A1\"", "x14:conditionalFormattings", "<pane ySplit=\"1\"", "<pageSetup orientation=\"portrait\"/>", "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>", "_xlfn.LAMBDA(1)", "WEBSERVICE(&#34;http", "t=\"array\" ref=\"B6:B7\""} {
+	for _, want := range []string{"mc:Ignorable=\"x14ac xr xr2 xr3\"", "<conditionalFormatting sqref=\"B2:B4\">", "<dataValidations count=\"1\">", "<hyperlink ref=\"A1\"", "x14:conditionalFormattings", "<pane ySplit=\"1\"", "<pageSetup orientation=\"portrait\"/>", "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>", "_xlfn.CUBEVALUE(1)", "WEBSERVICE(&#34;http", "t=\"array\" ref=\"B6:B7\""} {
 		if !strings.Contains(sheet, want) && !strings.Contains(sheet, strings.ReplaceAll(want, "&#34;", "&quot;")) && !strings.Contains(sheet, strings.ReplaceAll(want, "&#34;", "\"")) {
 			t.Errorf("rewritten sheet lost %q", want)
 		}

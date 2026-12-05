@@ -17,6 +17,10 @@ linters:
     - unconvert
     - unparam
   settings:
+    misspell:
+      # spreadsheet function names (the catalogue of the formula engine), not English
+      ignore-rules:
+        - AVERAGEIFS
     depguard:
       rules:
         # Cloud modular monolith (spec §4.3, ADR-0033): each module owns a

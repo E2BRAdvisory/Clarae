@@ -43,6 +43,12 @@ func extract(src Source, host int, n formula.Node, d *Deps, vol *bool, depth int
 			if IsVolatile(t.Name) {
 				*vol = true
 			}
+			if t.Spelling == "" && !Known(t.Name) {
+				// a lambda held in a defined name: what its body reads is a dependency
+				if def, h, ok := src.DefinedName(t.Name, host); ok {
+					extract(src, h, def, d, vol, depth+1)
+				}
+			}
 		case *formula.Ref:
 			if t.Book != "" || t.Sheet2 != "" {
 				return

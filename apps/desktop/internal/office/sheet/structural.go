@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -188,6 +189,7 @@ func (s *Session) opInsertDelete(op Op, rep *report, pend *pending, cols, insert
 		moved[xlsx.Key(r, col)] = c
 	}
 	sh.Cells = moved
+	sh.ShiftNotes(cols, at, signed)
 	shiftInfo := func() {
 		if cols {
 			nc := map[int]xlsx.ColInfo{}
@@ -305,8 +307,12 @@ func (s *Session) opSheet(op Op, rep *report, pend *pending) error {
 			s.touchSnap(x)
 		}
 		s.touchNames()
+		if len(s.wb.PivotsOnSheet(sh.Name)) > 0 {
+			s.touchPivots() // the pivots that sit on the sheet follow it (undo restores their sheet)
+		}
 		old := sh.Name
 		sh.Name = op.NewName
+		s.wb.RenamePivotHost(old, op.NewName)
 		fn := func(n formula.Node) formula.Node { return formula.RenameSheet(n, old, op.NewName) }
 		s.rewriteAll(func(_ *xlsx.Sheet, n formula.Node) formula.Node { return fn(n) }, pend)
 		s.rewriteNames(func(_ string, n formula.Node) formula.Node { return fn(n) })
@@ -335,6 +341,17 @@ func (s *Session) opSheet(op Op, rep *report, pend *pending) error {
 		}
 		if len(s.wb.Sheets) <= 1 {
 			return fmt.Errorf("invalid-document: a workbook needs at least one sheet")
+		}
+		if sh.State == "" {
+			visible := 0
+			for _, x := range s.wb.Sheets {
+				if x.State == "" {
+					visible++
+				}
+			}
+			if visible <= 1 {
+				return fmt.Errorf("invalid-document: a workbook needs at least one visible sheet")
+			}
 		}
 		if err := s.wb.CheckSheetOp(sh, "deleting"); err != nil {
 			return err
@@ -393,49 +410,172 @@ func translated(c xlsx.Cell, dRow, dCol int) xlsx.Cell {
 	return c
 }
 
-func (s *Session) opSort(op Op, rep *report, pend *pending) error {
-	sh, r, err := s.rangeOf(op)
-	if err != nil {
-		return err
+// visibleLines lists the rows (or the columns) of [lo, hi] that are not hidden: a hidden line stays
+// where it is when the others are sorted or de-duplicated, so that filtered rows keep matching what
+// the filter says.
+func visibleLines(sh *xlsx.Sheet, lo, hi int, cols bool) []int {
+	out := make([]int, 0, hi-lo+1)
+	for i := lo; i <= hi; i++ {
+		hidden := false
+		if cols {
+			hidden = sh.Cols[i].Hidden
+		} else {
+			hidden = sh.Rows[i].Hidden
+		}
+		if !hidden {
+			out = append(out, i)
+		}
 	}
-	if op.HasHeader {
-		r.R1++
-	}
-	if r.R1 >= r.R2 {
-		return nil
-	}
+	return out
+}
+
+// checkMovable refuses what sort and removeDuplicates cannot do without breaking the sheet.
+func (s *Session) checkMovable(sh *xlsx.Sheet, r xlsx.Rect, what string) error {
 	if (r.R2-r.R1+1)*(r.C2-r.C1+1) > maxStyleCells {
 		return fmt.Errorf("too-large: the range has more than %d cells", maxStyleCells)
 	}
-	keys := op.Keys
-	if len(keys) == 0 {
-		keys = []SortKey{{Col: r.C1}}
-	}
-	for _, k := range keys {
-		if k.Col < r.C1 || k.Col > r.C2 {
-			return fmt.Errorf("invalid-document: the sort column %d is outside the range", k.Col)
-		}
-	}
 	for _, m := range sh.Merges {
 		if m.Intersects(r) {
-			return fmt.Errorf("invalid-document: cannot sort a range that has merged cells")
+			return fmt.Errorf("invalid-document: cannot %s a range that has merged cells", what)
 		}
 	}
 	for _, k := range cellsIn(sh, r) {
 		c := sh.Cells[k]
 		if c.Flags&xlsx.FlagSpilled != 0 || (c.F != nil && c.F.Array != nil) {
-			return fmt.Errorf("invalid-document: cannot sort a range that has array formulas")
+			return fmt.Errorf("invalid-document: cannot %s a range that has array formulas", what)
 		}
 	}
-	n := r.R2 - r.R1 + 1
-	order := make([]int, n)
-	for i := range order {
-		order[i] = r.R1 + i
+	return nil
+}
+
+// moveLines rewrites the lines of a block: pos[i] receives the content of the line src[i] (rows by
+// default, columns if cols). The sources are read before anything is written; with rebase the formulas
+// are rebased as when copied (sort), without it they keep their references (the caller then rewrites
+// the references to the moved cells). Lines that do not move are left alone.
+func (s *Session) moveLines(sh *xlsx.Sheet, r xlsx.Rect, cols, rebase bool, pos, src []int, rep *report, pend *pending) {
+	w := r.C2 - r.C1 + 1
+	if cols {
+		w = r.R2 - r.R1 + 1
 	}
-	val := func(row, col int) calc.Value { return sh.Cells[xlsx.Key(row, col)].V }
+	at := func(line, c int) uint64 {
+		if cols {
+			return xlsx.Key(r.R1+c, line)
+		}
+		return xlsx.Key(line, r.C1+c)
+	}
+	type line struct {
+		cells []xlsx.Cell
+		ok    []bool
+	}
+	lines := make([]line, len(src))
+	for i, from := range src {
+		if from == pos[i] {
+			continue
+		}
+		lines[i] = line{make([]xlsx.Cell, w), make([]bool, w)}
+		for c := 0; c < w; c++ {
+			lines[i].cells[c], lines[i].ok[c] = sh.Cells[at(from, c)]
+		}
+	}
+	for i, from := range src {
+		dst := pos[i]
+		if from == dst {
+			continue
+		}
+		for c := 0; c < w; c++ {
+			key := at(dst, c)
+			row, col := xlsx.Unkey(key)
+			s.touchCell(sh, key)
+			if !lines[i].ok[c] {
+				delete(sh.Cells, key)
+				s.graph.Remove(s.cellID(sh, key))
+				pend.changed = append(pend.changed, s.cellID(sh, key))
+				rep.mark(sh, row, col)
+				continue
+			}
+			var nc xlsx.Cell
+			switch {
+			case !rebase:
+				nc = translated(lines[i].cells[c], 0, 0) // moved, not copied: the references stay
+			case cols:
+				nc = translated(lines[i].cells[c], 0, dst-from)
+			default:
+				nc = translated(lines[i].cells[c], dst-from, 0)
+			}
+			sh.Cells[key] = nc
+			s.register(sh, row, col, nc)
+			if nc.F != nil {
+				pend.roots = append(pend.roots, s.cellID(sh, key))
+			}
+			pend.changed = append(pend.changed, s.cellID(sh, key))
+			rep.mark(sh, row, col)
+		}
+	}
+	sh.Dirty = true
+	s.moveNoteLines(sh, r, cols, pos, src)
+}
+
+func (s *Session) opSort(op Op, rep *report, pend *pending) error {
+	sh, r, err := s.rangeOf(op)
+	if err != nil {
+		return err
+	}
+	byCol := false
+	switch op.Orientation {
+	case "", "rows":
+	case "columns":
+		byCol = true
+	default:
+		return fmt.Errorf("invalid-document: unknown sort orientation %q", op.Orientation)
+	}
+	// A header stays: the first row, or the first column when the columns are reordered.
+	if op.HasHeader {
+		if byCol {
+			r.C1++
+		} else {
+			r.R1++
+		}
+	}
+	if (!byCol && r.R1 >= r.R2) || (byCol && r.C1 >= r.C2) {
+		return nil
+	}
+	if err := s.checkMovable(sh, r, "sort"); err != nil {
+		return err
+	}
+	keys := op.Keys
+	if len(keys) == 0 {
+		if byCol {
+			keys = []SortKey{{Row: r.R1}}
+		} else {
+			keys = []SortKey{{Col: r.C1}}
+		}
+	}
+	for _, k := range keys {
+		switch {
+		case byCol && (k.Row < r.R1 || k.Row > r.R2):
+			return fmt.Errorf("invalid-document: the sort row %d is outside the range", k.Row)
+		case !byCol && (k.Col < r.C1 || k.Col > r.C2):
+			return fmt.Errorf("invalid-document: the sort column %d is outside the range", k.Col)
+		}
+	}
+	lo, hi := r.R1, r.R2
+	if byCol {
+		lo, hi = r.C1, r.C2
+	}
+	pos := visibleLines(sh, lo, hi, byCol)
+	if len(pos) < 2 {
+		return nil
+	}
+	val := func(line int, k SortKey) calc.Value {
+		if byCol {
+			return sh.Cells[xlsx.Key(k.Row, line)].V
+		}
+		return sh.Cells[xlsx.Key(line, k.Col)].V
+	}
+	order := slices.Clone(pos) // order[i] is the line that goes to pos[i]
 	sort.SliceStable(order, func(a, b int) bool {
 		for _, k := range keys {
-			va, vb := val(order[a], k.Col), val(order[b], k.Col)
+			va, vb := val(order[a], k), val(order[b], k)
 			ea, eb := va.K == calc.Empty, vb.K == calc.Empty
 			switch {
 			case ea && eb:
@@ -456,39 +596,7 @@ func (s *Session) opSort(op Op, rep *report, pend *pending) error {
 		}
 		return false
 	})
-	type row struct {
-		cells []xlsx.Cell
-		ok    []bool
-	}
-	rows := make([]row, n)
-	for i, src := range order {
-		w := r.C2 - r.C1 + 1
-		rows[i] = row{make([]xlsx.Cell, w), make([]bool, w)}
-		for c := 0; c < w; c++ {
-			rows[i].cells[c], rows[i].ok[c] = sh.Cells[xlsx.Key(src, r.C1+c)]
-		}
-	}
-	for i, src := range order {
-		dst := r.R1 + i
-		for c := 0; c < r.C2-r.C1+1; c++ {
-			key := xlsx.Key(dst, r.C1+c)
-			s.touchCell(sh, key)
-			if !rows[i].ok[c] {
-				delete(sh.Cells, key)
-				s.graph.Remove(s.cellID(sh, key))
-				continue
-			}
-			nc := translated(rows[i].cells[c], dst-src, 0)
-			sh.Cells[key] = nc
-			s.register(sh, dst, r.C1+c, nc)
-			if nc.F != nil {
-				pend.roots = append(pend.roots, s.cellID(sh, key))
-			}
-			pend.changed = append(pend.changed, s.cellID(sh, key))
-			rep.mark(sh, dst, r.C1+c)
-		}
-	}
-	sh.Dirty = true
+	s.moveLines(sh, r, byCol, true, pos, order, rep, pend)
 	return nil
 }
 
@@ -793,6 +901,7 @@ func (s *Session) opPaste(op Op, rep *report, pend *pending) error {
 			}
 		}
 	}
+	s.moveNotes(srcSheet, sh, src, dr, dc, op.Cut)
 	// Merges inside the source come along.
 	if srcSheet != sh || !op.Cut {
 		s.touchMeta(sh)

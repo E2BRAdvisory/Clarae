@@ -39,6 +39,10 @@ func init() {
 	registerDate()
 	registerLookup()
 	registerArrays()
+	registerLambda()
+	registerFinance()
+	registerArrays2()
+	registerStat2()
 	for _, n := range []string{"WEBSERVICE", "FILTERXML"} {
 		funcs[n] = &fnDef{min: 0, max: -1, never: true}
 	}

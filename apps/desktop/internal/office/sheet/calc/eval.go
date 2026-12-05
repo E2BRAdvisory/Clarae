@@ -45,6 +45,12 @@ type Ctx struct {
 	External bool
 
 	depth int
+	// scopes are the variables of LET and the parameters of the lambdas being evaluated, innermost last;
+	// steps counts the lambda calls of this evaluation.
+	scopes []map[string]Value
+	steps  int
+	// lambdaDepth is the nesting of lambda calls.
+	lambdaDepth int
 }
 
 const maxEvalDepth = 200
@@ -52,13 +58,20 @@ const maxEvalDepth = 200
 // EvalFormula evaluates a formula tree to a value for a cell: a reference is read, an array is cut
 // to its first element (the spill is the caller's business, see EvalArray).
 func EvalFormula(c *Ctx, n formula.Node) Value {
-	return c.scalar(c.Eval(n))
+	v := c.scalar(c.Eval(n))
+	if v.K == Fn {
+		return Error(ErrCalc)
+	}
+	return v
 }
 
 // EvalArray evaluates a formula that may return an array and returns it as a value of kind Arr
 // when it is one (a reference to several cells is read into an array).
 func EvalArray(c *Ctx, n formula.Node) Value {
 	v := c.Eval(n)
+	if v.K == Fn {
+		return Error(ErrCalc)
+	}
 	if v.K == Ref {
 		r, _ := v.Range()
 		if r.Rows()*r.Cols() > 1 {
@@ -74,7 +87,7 @@ func (c *Ctx) Eval(n formula.Node) Value {
 	c.depth++
 	defer func() { c.depth-- }()
 	if c.depth > maxEvalDepth {
-		return Error(ErrValue)
+		return Error(ErrCalc)
 	}
 	switch t := n.(type) {
 	case *formula.Number:
@@ -111,6 +124,8 @@ func (c *Ctx) Eval(n formula.Node) Value {
 		return c.evalBinary(t)
 	case *formula.Call:
 		return c.call(t)
+	case *formula.Invoke:
+		return c.evalInvoke(t)
 	case *formula.Array:
 		return c.evalArrayLit(t)
 	}
@@ -150,6 +165,11 @@ func (c *Ctx) evalRef(r *formula.Ref) Value {
 }
 
 func (c *Ctx) evalName(t *formula.Name) Value {
+	if !t.HasSheet {
+		if v, ok := c.variable(t.Name); ok {
+			return v
+		}
+	}
 	sheet := c.Sheet
 	if t.HasSheet {
 		id, ok := c.Src.SheetID(t.Sheet)
@@ -164,12 +184,13 @@ func (c *Ctx) evalName(t *formula.Name) Value {
 		return Error(ErrName)
 	}
 	if c.depth > 50 {
-		return Error(ErrRef)
+		return Error(ErrCalc)
 	}
-	save := c.Sheet
-	c.Sheet = host
+	// A name is defined outside the formula that uses it: it does not see the variables of its caller.
+	save, scopes := c.Sheet, c.scopes
+	c.Sheet, c.scopes = host, nil
 	v := c.Eval(def)
-	c.Sheet = save
+	c.Sheet, c.scopes = save, scopes
 	return v
 }
 
@@ -525,8 +546,27 @@ func (c *Ctx) intersect(l, r Value) Value {
 }
 
 func (c *Ctx) call(t *formula.Call) Value {
+	if v, ok := c.variable(t.Name); ok && t.Spelling == "" {
+		return c.invokeValue(v, t.Args)
+	}
 	def, ok := funcs[t.Name]
 	if !ok {
+		if t.Spelling == "" {
+			// A defined name that holds a lambda is called like a function.
+			if def, host, found := c.Src.DefinedName(t.Name, c.Sheet); found {
+				save, scopes := c.Sheet, c.scopes
+				c.Sheet, c.scopes = host, nil
+				fv := c.Eval(def)
+				c.Sheet, c.scopes = save, scopes
+				if fv.K == Fn {
+					return c.invokeValue(fv, t.Args)
+				}
+				if fv.K == Err {
+					return fv
+				}
+				return Error(ErrValue)
+			}
+		}
 		c.Unsupported = true
 		return Error(ErrName)
 	}
@@ -581,10 +621,40 @@ func Compare(a, b Value) int { return compare(a, b) }
 // a structured or 3-D reference) and whether it reads another workbook or calls WEBSERVICE or
 // FILTERXML. A file opens with these flags set so that the cells show their warning at once.
 func Classify(n formula.Node) (unsupported, external bool) {
+	return ClassifyIn(nil, 0, n)
+}
+
+// ClassifyIn is Classify for a formula on the sheet host of a workbook: a call to a defined name (a
+// lambda) or to a variable of LET is a known function.
+func ClassifyIn(src Source, host int, n formula.Node) (unsupported, external bool) {
+	var vars map[string]bool // the variables and parameters of LET and LAMBDA, read when a call is not built in
+	isVar := func(name string) bool {
+		if vars == nil {
+			vars = map[string]bool{}
+			formula.Walk(n, func(x formula.Node) {
+				if c, ok := x.(*formula.Call); ok && (c.Name == "LET" || c.Name == "LAMBDA") {
+					for i, a := range c.Args {
+						if nm, ok := a.(*formula.Name); ok && (c.Name == "LAMBDA" || i%2 == 0) {
+							vars[strings.ToUpper(strings.TrimPrefix(nm.Name, formula.ParamPrefix))] = true
+						}
+					}
+				}
+			})
+		}
+		return vars[name]
+	}
 	formula.Walk(n, func(x formula.Node) {
 		switch t := x.(type) {
 		case *formula.Call:
 			if d, ok := funcs[t.Name]; !ok {
+				if isVar(t.Name) {
+					return
+				}
+				if src != nil && t.Spelling == "" {
+					if _, _, found := src.DefinedName(t.Name, host); found {
+						return
+					}
+				}
 				unsupported = true
 			} else if d.never {
 				external = true

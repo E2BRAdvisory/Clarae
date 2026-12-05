@@ -1,5 +1,7 @@
 package formula
 
+import "strings"
+
 // Edit describes a structural change to one sheet: rows or columns inserted (Count > 0) or deleted
 // (Count < 0) at the 0-based index At.
 type Edit struct {
@@ -152,6 +154,79 @@ func DeleteSheet(n Node, host, deleted string) Node {
 		}
 		return x
 	})
+}
+
+// RenameName rewrites the uses of the defined name oldName (an unqualified name, or one qualified by
+// sheet when sheet is not empty) to newName, including a lambda called by that name.
+func RenameName(n Node, oldName, newName, sheet string, isBuiltin func(string) bool) Node {
+	return Transform(n, func(x Node) Node {
+		switch t := x.(type) {
+		case *Name:
+			if strings.EqualFold(t.Name, oldName) && (t.HasSheet == (sheet != "")) && (sheet == "" || SameSheet(t.Sheet, sheet)) {
+				return &Name{Sheet: t.Sheet, HasSheet: t.HasSheet, Name: newName}
+			}
+		case *Call:
+			if sheet == "" && strings.EqualFold(t.Name, oldName) && t.Spelling == "" && (isBuiltin == nil || !isBuiltin(strings.ToUpper(t.Name))) {
+				return &Call{Name: strings.ToUpper(newName), Args: t.Args}
+			}
+		}
+		return x
+	})
+}
+
+// ValidName checks a defined name against the rules of the file format: it starts with a letter,
+// an underscore or a backslash, goes on with letters, digits, underscores, periods and backslashes
+// (a question mark too), is at most 255 characters, does not read as a cell reference (A1, R1C1, R, C)
+// and is not TRUE or FALSE.
+func ValidName(name string) error {
+	if name == "" || len(name) > 255 {
+		return &SyntaxError{Msg: "a name has 1 to 255 characters"}
+	}
+	for i, r := range name {
+		if i == 0 && !isNameStart(r) {
+			return &SyntaxError{Msg: "a name starts with a letter, an underscore or a backslash"}
+		}
+		if !isNameChar(r) && r != '?' {
+			return &SyntaxError{Msg: "a name cannot contain " + string(r)}
+		}
+	}
+	up := strings.ToUpper(name)
+	if up == "TRUE" || up == "FALSE" || up == "R" || up == "C" {
+		return &SyntaxError{Msg: "this name is reserved"}
+	}
+	pp := &parser{s: name}
+	if r := pp.cell(); r != nil && pp.i == len(name) {
+		return &SyntaxError{Msg: "a name cannot look like a cell reference"}
+	}
+	if len(up) > 1 && (up[0] == 'R' || up[0] == 'C') && isRC1C1(up) {
+		return &SyntaxError{Msg: "a name cannot look like a cell reference"}
+	}
+	return nil
+}
+
+// isRC1C1 tells whether the text reads as R1C1, R1, C1, RC2 and the like.
+func isRC1C1(u string) bool {
+	i := 0
+	seen := 0
+	for i < len(u) {
+		if u[i] != 'R' && u[i] != 'C' {
+			return false
+		}
+		i++
+		if i < len(u) && u[i] == '[' {
+			j := strings.IndexByte(u[i:], ']')
+			if j < 0 {
+				return false
+			}
+			i += j + 1
+		} else {
+			for i < len(u) && u[i] >= '0' && u[i] <= '9' {
+				i++
+			}
+		}
+		seen++
+	}
+	return seen > 0 && seen <= 2
 }
 
 // References returns every reference of the tree in order, with the defined names it uses.

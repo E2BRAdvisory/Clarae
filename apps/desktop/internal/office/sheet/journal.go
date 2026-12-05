@@ -1,6 +1,7 @@
 package sheet
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 
@@ -19,6 +20,14 @@ type metaSnap struct {
 	merges []xlsx.Rect
 	fr, fc int
 	dr, dc float64
+	// state, the raw sheetPr (tab color) and the raw autoFilter: changed by hideSheet, tabColor, filter.
+	state             string
+	sheetPr, autoFilt []byte
+	// the data validations, the conditional formatting and the notes
+	dv    [][]byte
+	cf    [][]byte
+	notes []xlsx.Note
+	drw   *xlsx.DrawingSnap // the charts
 }
 
 // entry is one undo step: what the commands of a batch changed, as it was before. Cells are saved one
@@ -35,6 +44,8 @@ type entry struct {
 	haveNames bool
 	tables    map[string][]byte
 	haveTabs  bool
+	pv        *xlsx.PivotSnap
+	havePv    bool
 }
 
 func newEntry() *entry {
@@ -42,7 +53,9 @@ func newEntry() *entry {
 }
 
 func captureMeta(sh *xlsx.Sheet) *metaSnap {
-	return &metaSnap{rows: maps.Clone(sh.Rows), cols: maps.Clone(sh.Cols), merges: slices.Clone(sh.Merges), fr: sh.FreezeRows, fc: sh.FreezeCols, dr: sh.DefaultRowHeight, dc: sh.DefaultColWidth}
+	return &metaSnap{rows: maps.Clone(sh.Rows), cols: maps.Clone(sh.Cols), merges: slices.Clone(sh.Merges), fr: sh.FreezeRows, fc: sh.FreezeCols, dr: sh.DefaultRowHeight, dc: sh.DefaultColWidth,
+		state: sh.State, sheetPr: sh.RawChild("sheetPr"), autoFilt: sh.RawChild("autoFilter"),
+		dv: sh.RawChildren("dataValidations"), cf: sh.RawChildren("conditionalFormatting"), notes: sh.Notes(), drw: sh.SnapDrawing()}
 }
 
 func (m *metaSnap) apply(sh *xlsx.Sheet) {
@@ -51,6 +64,21 @@ func (m *metaSnap) apply(sh *xlsx.Sheet) {
 		sh.FreezeDirty = true
 	}
 	sh.FreezeRows, sh.FreezeCols, sh.DefaultRowHeight, sh.DefaultColWidth = m.fr, m.fc, m.dr, m.dc
+	sh.State = m.state
+	if !bytes.Equal(sh.RawChild("sheetPr"), m.sheetPr) {
+		sh.SetRawChild("sheetPr", m.sheetPr)
+	}
+	if !bytes.Equal(sh.RawChild("autoFilter"), m.autoFilt) {
+		sh.SetRawChild("autoFilter", m.autoFilt)
+	}
+	sh.SetRawChildren("dataValidations", m.dv)
+	sh.SetRawChildren("conditionalFormatting", m.cf)
+	if !m.drw.SameAs(sh.SnapDrawing()) {
+		sh.RestoreDrawing(m.drw)
+	}
+	if !slices.EqualFunc(sh.Notes(), m.notes, func(a, b xlsx.Note) bool { return a.SameAs(b) }) {
+		sh.SetNotes(m.notes)
+	}
 }
 
 func (s *Session) touchCell(sh *xlsx.Sheet, key uint64) {
@@ -144,6 +172,9 @@ func (s *Session) restore(e *entry) *entry {
 	if e.haveTabs {
 		inv.tables, inv.haveTabs = s.wb.TableOverrides(), true
 	}
+	if e.havePv {
+		inv.pv, inv.havePv = s.wb.PivotSnapshot(), true
+	}
 	for sh := range e.snaps {
 		inv.snaps[sh] = sh.Clone()
 		for k, c := range sh.Cells {
@@ -179,6 +210,9 @@ func (s *Session) restore(e *entry) *entry {
 	if e.haveTabs {
 		s.wb.SetTableOverrides(e.tables)
 	}
+	if e.havePv {
+		s.wb.RestorePivots(e.pv)
+	}
 	for sh, snap := range e.snaps {
 		sh.Restore(snap)
 		sh.Dirty = true
@@ -195,6 +229,9 @@ func (s *Session) restore(e *entry) *entry {
 		sh.Dirty = true
 	}
 	for sh, m := range e.meta {
+		if m.state != sh.State {
+			s.wb.MarkDirty() // workbook.xml holds the visibility of the sheets
+		}
 		m.apply(sh)
 		sh.Dirty = true
 	}
@@ -216,5 +253,5 @@ func (s *Session) restore(e *entry) *entry {
 }
 
 func (e *entry) empty() bool {
-	return len(e.cells) == 0 && len(e.meta) == 0 && len(e.snaps) == 0 && !e.haveList && !e.haveNames && !e.haveTabs
+	return len(e.cells) == 0 && len(e.meta) == 0 && len(e.snaps) == 0 && !e.haveList && !e.haveNames && !e.haveTabs && !e.havePv
 }

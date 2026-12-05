@@ -35,11 +35,16 @@ var futureFuncs = map[string]string{
 	"VAR.S": "_xlfn.", "VAR.P": "_xlfn.", "RANDARRAY": "_xlfn.", "SORTBY": "_xlfn._xlws.", "ISOWEEKNUM": "_xlfn.",
 	"CEILING.MATH": "_xlfn.", "FLOOR.MATH": "_xlfn.", "NUMBERVALUE": "_xlfn.", "TEXTBEFORE": "_xlfn.", "TEXTAFTER": "_xlfn.",
 	"MODE.SNGL": "_xlfn.", "PERCENTILE.INC": "_xlfn.", "PERCENTILE.EXC": "_xlfn.", "QUARTILE.INC": "_xlfn.",
-	"RANK.EQ": "_xlfn.", "RANK.AVG": "_xlfn.", "STDEVA": "", "COUNTIFS": "", "SUMIFS": "", "AVERAGEIFS": "", "IFERROR": "", //nolint:misspell // bounded by the grid or XLSX limits
+	"RANK.EQ": "_xlfn.", "RANK.AVG": "_xlfn.", "STDEVA": "", "COUNTIFS": "", "SUMIFS": "", "AVERAGEIFS": "", "IFERROR": "",
 	"CONCATENATE": "", "LET": "_xlfn.", "LAMBDA": "_xlfn.", "WEBSERVICE": "_xlfn.", "FILTERXML": "_xlfn.",
 	"ARRAYTOTEXT": "_xlfn.", "TAKE": "_xlfn.", "DROP": "_xlfn.", "VSTACK": "_xlfn.", "HSTACK": "_xlfn.", "TOCOL": "_xlfn.",
 	"TOROW": "_xlfn.", "CHOOSECOLS": "_xlfn.", "CHOOSEROWS": "_xlfn.", "EXPAND": "_xlfn.", "WRAPROWS": "_xlfn.", "WRAPCOLS": "_xlfn.",
+	"TEXTSPLIT": "_xlfn.", "MAP": "_xlfn.", "REDUCE": "_xlfn.", "SCAN": "_xlfn.", "BYROW": "_xlfn.", "BYCOL": "_xlfn.",
+	"MAKEARRAY": "_xlfn.", "ISOMITTED": "_xlfn.", "QUARTILE.EXC": "_xlfn.", "FORECAST.LINEAR": "_xlfn.",
 }
+
+// ParamPrefix is how a file spells the parameters and variables of LET and LAMBDA.
+const ParamPrefix = "_xlpm."
 
 // FuturePrefix is the prefix a file puts before the function ("" if it has none).
 func FuturePrefix(name string) string { return futureFuncs[name] }
@@ -341,7 +346,11 @@ func (p *parser) primary() Node {
 	name := p.scanName()
 	switch p.peek() {
 	case '(':
-		return p.call(name)
+		n := p.call(name)
+		for p.peek() == '(' { // LAMBDA(x,x+1)(3)
+			n = p.invoke(n)
+		}
+		return n
 	case '!':
 		p.i++
 		return p.afterSheet(name, "", "")
@@ -544,6 +553,9 @@ func (p *parser) call(name string) Node {
 	defer p.leave()
 	up := strings.ToUpper(name)
 	spelling := ""
+	if strings.HasPrefix(up, "_XLPM.") {
+		up = up[len(ParamPrefix):] // a lambda held in a LET variable or parameter, called by name
+	}
 	for _, pre := range []string{"_XLFN._XLWS.", "_XLFN.", "_XLWS."} {
 		if strings.HasPrefix(up, pre) {
 			if _, ok := futureFuncs[up[len(pre):]]; ok {
@@ -582,6 +594,13 @@ func (p *parser) call(name string) Node {
 		}
 		p.fail("expected , or ) in the arguments of " + up)
 	}
+}
+
+// invoke parses the arguments of a call applied to the result of an expression.
+func (p *parser) invoke(fn Node) Node {
+	c := p.call("")
+	call := c.(*Call)
+	return &Invoke{Fn: fn, Args: call.Args}
 }
 
 func (p *parser) array() Node {

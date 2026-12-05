@@ -117,6 +117,8 @@ func openPackage(pkg *opc.Package, orig []byte, lim opc.Limits) (*Workbook, erro
 			switch {
 			case strings.HasSuffix(r.Type, "/sharedStrings"):
 				wb.sstPart = t
+			case strings.HasSuffix(r.Type, "/person"):
+				wb.personsPart = t
 			case strings.HasSuffix(r.Type, "/styles"):
 				if wb.Styles == nil {
 					sd, err := pkg.ReadPart(t)
@@ -212,6 +214,8 @@ func openPackage(pkg *opc.Package, orig []byte, lim opc.Limits) (*Workbook, erro
 			for _, x := range a {
 				switch x.Name.Local {
 				case "name", "localSheetId", "hidden":
+				case "comment":
+					dname.Comment = x.Value
 				default:
 					dname.Extra = append(dname.Extra, x)
 				}
@@ -247,7 +251,14 @@ func openPackage(pkg *opc.Package, orig []byte, lim opc.Limits) (*Workbook, erro
 				s.hasDrawing = true
 			}
 		}
+		wb.loadDrawing(s, srels)
+		wb.loadNotes(s, srels)
+		if s.nst != nil && s.nst.why == "" && !s.hasThreads {
+			// the notes are read and kept up to date by the structural operations
+			s.hasComments = false
+		}
 	}
+	wb.loadPivots()
 	wb.markArrays()
 	wb.checkPrefixes()
 	if wb.cellCount > ReadOnlyCells {
@@ -483,15 +494,15 @@ func (wb *Workbook) loadSheet(s *Sheet, data []byte) error {
 		case "drawing", "legacyDrawing", "legacyDrawingHF", "picture", "oleObjects", "controls":
 			s.hasDrawing = s.hasDrawing || ch.name == "drawing" || ch.name == "oleObjects" || ch.name == "controls"
 			s.hasComments = s.hasComments || ch.name == "legacyDrawing"
+			if ch.name == "legacyDrawing" {
+				s.legacyRID = attrString(startAttrs(ch.raw), "id")
+			}
 		case "rowBreaks":
 			s.hasBreaksRows = true
 		case "colBreaks":
 			s.hasBreaksCols = true
 		case "extLst":
-			raw := string(ch.raw)
-			if strings.Contains(raw, "sqref>") || strings.Contains(raw, ":f>") || strings.Contains(raw, "sparkline") {
-				s.hasExtRefs = true
-			}
+			s.hasExtRefs = extRefsUnmovable(ch.raw)
 		}
 	}
 	return nil

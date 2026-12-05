@@ -293,22 +293,6 @@ func registerMath() {
 		}
 		return Number(float64(l))
 	})
-	reg("SUBTOTAL", 2, -1, func(c *Ctx, a []Value) Value {
-		code, e := c.num(a[0])
-		if e.K == Err {
-			return e
-		}
-		fn := int(code)
-		if fn > 100 {
-			fn -= 100
-		}
-		names := map[int]string{1: "AVERAGE", 2: "COUNT", 3: "COUNTA", 4: "MAX", 5: "MIN", 6: "PRODUCT", 7: "STDEV", 8: "STDEVP", 9: "SUM", 10: "VAR", 11: "VARP"}
-		name, ok := names[fn]
-		if !ok {
-			return Error(ErrValue)
-		}
-		return funcs[name].fn(c, a[1:])
-	})
 }
 
 func gcd(a, b int64) int64 {

@@ -36,6 +36,8 @@ func (s *Sheet) Clone() *Sheet {
 	c.Cols = maps.Clone(s.Cols)
 	c.Merges = slices.Clone(s.Merges)
 	c.tableParts = slices.Clone(s.tableParts)
+	c.notes = slices.Clone(s.notes)
+	c.dr = s.dr.clone()
 	if s.doc != nil {
 		d := *s.doc
 		d.children = make([]*rawChild, len(s.doc.children))
@@ -428,6 +430,12 @@ func (wb *Workbook) sheetBytes(s *Sheet, strCount *int) []byte {
 	doc.set("cols", colsBytes(s), sheetRank)
 	doc.set("sheetData", wb.sheetDataBytes(s, strCount), sheetRank)
 	doc.set("mergeCells", mergeBytes(s), sheetRank)
+	if s.State != "" {
+		// A hidden sheet is never selected: two selected sheets would be edited together.
+		if c := doc.child("sheetViews"); c != nil {
+			c.raw = tabSelectedRe.ReplaceAll(c.raw, nil)
+		}
+	}
 	if s.FreezeDirty {
 		var existing []byte
 		if c := doc.child("sheetViews"); c != nil {
@@ -575,7 +583,25 @@ func (wb *Workbook) Bytes() ([]byte, error) {
 		if !s.Dirty {
 			continue
 		}
+		saved := s.doc
+		if s.dr != nil && s.dr.dirty {
+			rid, change, err := wb.writeDrawing(pkg, s)
+			if err != nil {
+				return nil, err
+			}
+			if change {
+				s.doc = withDrawingElement(s.doc, rid)
+			}
+		}
+		if s.notesDirty {
+			rid, err := wb.writeNotes(pkg, s)
+			if err != nil {
+				return nil, err
+			}
+			s.doc = withLegacyDrawing(s.doc, rid)
+		}
 		data := wb.sheetBytes(s, &strCount)
+		s.doc = saved
 		if err := pkg.SetPart(s.Part, ctWorksheet, data); err != nil {
 			return nil, err
 		}
@@ -661,6 +687,9 @@ func (wb *Workbook) Bytes() ([]byte, error) {
 			kept = append(kept, r)
 		}
 		wrels = kept
+		if err := wb.writePivots(pkg, &wrels, &relsChanged); err != nil {
+			return nil, err
+		}
 		if err := wb.writeWorkbookXML(pkg, ridOf); err != nil {
 			return nil, err
 		}
@@ -730,6 +759,9 @@ func (wb *Workbook) writeWorkbookXML(pkg *opc.Package, ridOf map[*Sheet]string) 
 			if n.Hidden {
 				nb.WriteString(" hidden=\"1\"")
 			}
+			if n.Comment != "" {
+				nb.WriteString(" comment=\"" + escAttr(n.Comment) + "\"")
+			}
 			for _, a := range n.Extra {
 				nb.WriteString(rawAttrString(a))
 			}
@@ -741,6 +773,12 @@ func (wb *Workbook) writeWorkbookXML(pkg *opc.Package, ridOf map[*Sheet]string) 
 		}
 		nb.WriteString("</definedNames>")
 		doc.set("definedNames", nb.Bytes(), wbRank)
+	}
+	if wb.pivotsChanged {
+		doc.set("pivotCaches", wb.pivotCachesXML(), wbRank)
+	}
+	if c := doc.child("bookViews"); c != nil {
+		c.raw = wb.visibleTabs(c.raw)
 	}
 	if c := doc.child("calcPr"); c != nil {
 		if bytes.Contains(c.raw, []byte("fullCalcOnLoad")) {

@@ -20,7 +20,20 @@ type report struct {
 	changed map[cellRef]struct{}
 	evals   int
 	reload  bool
+	// count and skipped are what replace and removeDuplicates tell the patch.
+	count, skipped int
+	// names is set when a command touched the defined names.
+	names bool
+	// notesChanged is set when a command touched the notes.
+	notesChanged bool
+	// charts is set when a command touched the charts.
+	charts bool
+	// pivots is set when a command touched the pivot tables.
+	pivots bool
 }
+
+// isBuiltin tells whether the engine implements a function.
+func isBuiltin(name string) bool { return calc.Known(name) }
 
 func newReport() *report { return &report{changed: map[cellRef]struct{}{}} }
 
@@ -104,12 +117,7 @@ func (s *Session) evalCell(id calc.CellID, rep *report) []calc.CellID {
 	if c.F.Node == nil {
 		c.Warn = xlsx.WarnUnsupported
 	} else {
-		var v calc.Value
-		if c.F.Array != nil || isSpillRoot(c.F.Node) {
-			v = calc.EvalArray(ctx, c.F.Node)
-		} else {
-			v = calc.EvalFormula(ctx, c.F.Node)
-		}
+		v := safeEval(ctx, c.F.Node, c.F.Array != nil || isSpillRoot(c.F.Node))
 		switch {
 		case ctx.External:
 			c.Warn = xlsx.WarnExternal
@@ -352,4 +360,18 @@ func (s *Session) wake(changed []calc.CellID) []calc.CellID {
 		}
 	}
 	return out
+}
+
+// safeEval evaluates a formula; a panic in a function (a bug) is the error #CALC! of that cell, not a
+// crash of the session.
+func safeEval(ctx *calc.Ctx, n formula.Node, array bool) (v calc.Value) {
+	defer func() {
+		if recover() != nil {
+			v = calc.Error(calc.ErrCalc)
+		}
+	}()
+	if array {
+		return calc.EvalArray(ctx, n)
+	}
+	return calc.EvalFormula(ctx, n)
 }

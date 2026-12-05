@@ -39,10 +39,12 @@ func (r Range) rect() xlsx.Rect { return xlsx.Rect{R1: r.R1, C1: r.C1, R2: r.R2,
 
 func fromRect(r xlsx.Rect) Range { return Range{r.R1, r.C1, r.R2, r.C2} }
 
-// Window is the part of a sheet the frontend shows.
+// Window is the part of a sheet the frontend shows. With Formulas set the cells of a patch carry the text
+// of their formulas (the "show formulas" view), as Query does with the same flag.
 type Window struct {
 	Sheet string `json:"sheet"`
 	Range
+	Formulas bool `json:"formulas,omitempty"`
 }
 
 // RenderCell is a cell as the grid draws it.
@@ -60,6 +62,12 @@ type RenderCell struct {
 	Warn    string `json:"w,omitempty"`
 	Color   string `json:"col,omitempty"` // from the number format: [Red]
 	Spill   bool   `json:"sp,omitempty"`  // a value produced by an array formula
+	// CF is what conditional formatting adds (fill, font, data bar, icon); Note is set when the cell has
+	// a note or a threaded comment (the red corner).
+	CF   *CellCF `json:"cf,omitempty"`
+	Note bool    `json:"note,omitempty"`
+	// DropDown is set for the cells that have a list validation with its arrow.
+	DropDown bool `json:"dropdown,omitempty"`
 }
 
 // SheetInfo describes a sheet.
@@ -69,8 +77,12 @@ type SheetInfo struct {
 	Cols       int     `json:"cols"`
 	FrozenRows int     `json:"frozenRows"`
 	FrozenCols int     `json:"frozenCols"`
-	Hidden     bool    `json:"hidden,omitempty"`
+	Hidden     bool    `json:"hidden,omitempty"`     // hidden or very hidden
+	VeryHidden bool    `json:"veryHidden,omitempty"` // only a file can unhide it: the interface does not offer it
 	Merges     []Range `json:"merges,omitempty"`
+	TabColor   string  `json:"tabColor,omitempty"` // "RRGGBB"; a theme color is kept in the file and not reported
+	// Filter is the auto filter of the sheet: its range and the active criteria, for the buttons.
+	Filter *FilterInfo `json:"filter,omitempty"`
 }
 
 // Info describes the open workbook.
@@ -83,6 +95,8 @@ type Info struct {
 	CanUndo  bool        `json:"canUndo"`
 	CanRedo  bool        `json:"canRedo"`
 	Dirty    bool        `json:"dirty"`
+	// Names are the defined names of the workbook, built-in ones included.
+	Names []NameInfo `json:"names"`
 }
 
 // Session is an open workbook. It is safe for concurrent use; the calls are serialised.
@@ -97,6 +111,8 @@ type Session struct {
 	used  map[int][2]int
 
 	obstructed map[calc.CellID]xlsx.Rect
+
+	filterCache map[*xlsx.Sheet]filterCacheEntry // parsed auto filters, see filterInfo
 
 	undo, redo []*entry
 	cur        *entry
@@ -130,7 +146,7 @@ func newSession(name string, wb *xlsx.Workbook, o Options) (*Session, error) {
 			}
 			if c.F.Node == nil {
 				c.Warn = xlsx.WarnUnsupported
-			} else if u, e := calc.Classify(c.F.Node); e {
+			} else if u, e := calc.ClassifyIn(source{s}, sh.ID, c.F.Node); e {
 				c.Warn = xlsx.WarnExternal
 			} else if u {
 				c.Warn = xlsx.WarnUnsupported
@@ -240,6 +256,7 @@ func (s *Session) editable() error {
 }
 
 func (s *Session) reindex() {
+	s.filterCache = nil
 	s.byID = make(map[int]*xlsx.Sheet, len(s.wb.Sheets))
 	for _, sh := range s.wb.Sheets {
 		s.byID[sh.ID] = sh
@@ -338,6 +355,30 @@ func (r source) DefinedName(name string, sheet int) (formula.Node, int, bool) {
 	return nil, 0, false
 }
 
+// RowHidden, RowFiltered and IsSubtotal make source a calc.Visibility for SUBTOTAL and AGGREGATE.
+func (r source) RowHidden(sheet, row int) bool {
+	sh := r.s.byID[sheet]
+	return sh != nil && sh.Rows[row].Hidden
+}
+
+func (r source) RowFiltered(sheet, row int) bool {
+	sh := r.s.byID[sheet]
+	if sh == nil || !sh.Rows[row].Hidden {
+		return false
+	}
+	fi := r.s.filterInfo(sh)
+	return fi != nil && row > fi.Range.R1 && row <= fi.Range.R2
+}
+
+func (r source) IsSubtotal(sheet, row, col int) bool {
+	sh := r.s.byID[sheet]
+	if sh == nil {
+		return false
+	}
+	c, ok := sh.Cells[xlsx.Key(row, col)]
+	return ok && c.F != nil && c.F.Node != nil && calc.IsSubtotalFormula(c.F.Node)
+}
+
 func (r source) Date1904() bool         { return r.s.wb.Date1904 }
 func (r source) Now() time.Time         { return r.s.now() }
 func (r source) Locale() *numfmt.Locale { return r.s.loc }
@@ -369,7 +410,7 @@ func (s *Session) register(sh *xlsx.Sheet, row, col int, c xlsx.Cell) {
 
 func (s *Session) sheetInfo(sh *xlsx.Sheet) SheetInfo {
 	r, c := s.usedRange(sh)
-	si := SheetInfo{Name: sh.Name, Rows: r + 1, Cols: c + 1, FrozenRows: sh.FreezeRows, FrozenCols: sh.FreezeCols, Hidden: sh.State != ""}
+	si := SheetInfo{Name: sh.Name, Rows: r + 1, Cols: c + 1, FrozenRows: sh.FreezeRows, FrozenCols: sh.FreezeCols, Hidden: sh.State != "", VeryHidden: sh.State == "veryHidden", TabColor: sh.TabColor(), Filter: s.filterInfo(sh)}
 	for _, m := range sh.Merges {
 		si.Merges = append(si.Merges, fromRect(m))
 	}
@@ -392,6 +433,7 @@ func (s *Session) infoLocked() Info {
 	for _, sh := range s.wb.Sheets {
 		in.Sheets = append(in.Sheets, s.sheetInfo(sh))
 	}
+	in.Names = s.namesInfo()
 	return in
 }
 
@@ -440,6 +482,12 @@ func (s *Session) render(row, col int, c xlsx.Cell) RenderCell {
 
 // Query returns the non-empty cells of a window (cells that hold a value, a formula or a format).
 func (s *Session) Query(sheetName string, w Range) ([]RenderCell, error) {
+	return s.QueryFormulas(sheetName, w, false)
+}
+
+// QueryFormulas is Query with the option of the "show formulas" view: for the cells that have a formula
+// the text is the formula with its leading "=" (Kind is "s"), not the value.
+func (s *Session) QueryFormulas(sheetName string, w Range, formulas bool) ([]RenderCell, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.check(); err != nil {
@@ -449,22 +497,39 @@ func (s *Session) Query(sheetName string, w Range) ([]RenderCell, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.queryLocked(sh, w), nil
+	return s.queryLocked(sh, w, formulas), nil
 }
 
-func (s *Session) queryLocked(sh *xlsx.Sheet, w Range) []RenderCell {
+func (s *Session) queryLocked(sh *xlsx.Sheet, w Range, formulas bool) []RenderCell {
 	w.R1, w.C1 = max(w.R1, 0), max(w.C1, 0)
 	w.R2, w.C2 = min(w.R2, formula.MaxRow), min(w.C2, formula.MaxCol)
 	if w.R2 < w.R1 || w.C2 < w.C1 {
 		return nil
 	}
+	x := s.newRenderCtx(sh, formulas)
+	out := s.queryCells(sh, w, x)
+	n := len(out)
+	out = s.blankCF(x, sh, w, out)
+	out = s.blankMarks(x, sh, w, out)
+	if len(out) != n {
+		sort.Slice(out, func(i, j int) bool {
+			if out[i].R != out[j].R {
+				return out[i].R < out[j].R
+			}
+			return out[i].C < out[j].C
+		})
+	}
+	return out
+}
+
+func (s *Session) queryCells(sh *xlsx.Sheet, w Range, x *renderCtx) []RenderCell {
 	var out []RenderCell
 	area := (w.R2 - w.R1 + 1) * (w.C2 - w.C1 + 1)
 	if area <= len(sh.Cells) {
 		for r := w.R1; r <= w.R2; r++ {
 			for c := w.C1; c <= w.C2; c++ {
 				if cell, ok := sh.Cells[xlsx.Key(r, c)]; ok {
-					out = append(out, s.render(r, c, cell))
+					out = append(out, s.renderIn(x, r, c, cell))
 				}
 			}
 		}
@@ -473,7 +538,7 @@ func (s *Session) queryLocked(sh *xlsx.Sheet, w Range) []RenderCell {
 	for k, cell := range sh.Cells {
 		r, c := xlsx.Unkey(k)
 		if r >= w.R1 && r <= w.R2 && c >= w.C1 && c <= w.C2 {
-			out = append(out, s.render(r, c, cell))
+			out = append(out, s.renderIn(x, r, c, cell))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -490,6 +555,10 @@ type CellDetail struct {
 	Formula string `json:"formula,omitempty"` // with the leading "="
 	Input   string `json:"input"`             // what to put in the editor
 	Text    string `json:"text"`
+	// Validation is the data validation of the cell, Note its note, Thread its threaded comment (read only).
+	Validation *ValidationDTO `json:"validation,omitempty"`
+	Note       *NoteDTO       `json:"note,omitempty"`
+	Thread     *ThreadDTO     `json:"thread,omitempty"`
 }
 
 // Cell returns the content of one cell for editing.
@@ -505,6 +574,15 @@ func (s *Session) Cell(sheetName string, row, col int) (CellDetail, error) {
 	}
 	c := sh.Cells[xlsx.Key(row, col)]
 	d := CellDetail{Text: s.render(row, col, c).Text}
+	if v, ok := validationAt(sh, row, col); ok {
+		d.Validation = validationDTO(v)
+	}
+	if n, ok := sh.NoteAt(row, col); ok && !n.Thread {
+		d.Note = noteDTO(n)
+	}
+	if t, ok := sh.ThreadAt(row, col); ok {
+		d.Thread = threadDTO(t)
+	}
 	switch {
 	case c.F != nil:
 		txt := c.F.Text
@@ -632,6 +710,8 @@ type Layout struct {
 	Merges           []Range `json:"merges,omitempty"`
 	FrozenRows       int     `json:"frozenRows"`
 	FrozenCols       int     `json:"frozenCols"`
+	// Filter is the auto filter of the sheet; the rows it hides are in Rows with Hidden set.
+	Filter *FilterInfo `json:"filter,omitempty"`
 }
 
 // Layout returns the sizes, merges and panes of a sheet.
@@ -645,7 +725,7 @@ func (s *Session) Layout(sheetName string) (Layout, error) {
 	if err != nil {
 		return Layout{}, err
 	}
-	l := Layout{DefaultColWidth: sh.DefaultColWidth, DefaultRowHeight: sh.DefaultRowHeight, FrozenRows: sh.FreezeRows, FrozenCols: sh.FreezeCols}
+	l := Layout{DefaultColWidth: sh.DefaultColWidth, DefaultRowHeight: sh.DefaultRowHeight, FrozenRows: sh.FreezeRows, FrozenCols: sh.FreezeCols, Filter: s.filterInfo(sh)}
 	if l.DefaultColWidth == 0 {
 		l.DefaultColWidth = 8.43
 	}
