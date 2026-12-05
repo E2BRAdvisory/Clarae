@@ -139,19 +139,29 @@ func (b *bindings) addStruct(packageName string, structName string, s any) {
 	for hasElements(structType) {
 		structType = structType.Elem()
 	}
+	b.addFieldsOf(structType)
+}
 
+// addFieldsOf registers the structs of the exported fields of a struct. The fields of an embedded struct
+// are the struct's own (the TypeScript class flattens them in), so they are walked without registering
+// the embedded type itself: a type only reached that way (chart.SeriesSpec through an embedded
+// chart.Patch) still gets its class.
+func (b *bindings) addFieldsOf(structType reflect.Type) {
 	for i := 0; i < structType.NumField(); i++ {
 		field := structType.Field(i)
-		if field.Anonymous || !field.IsExported() {
-			continue
-		}
 		fType := field.Type
 		if fType.Kind() != reflect.Struct {
 			for hasElements(fType) {
 				fType = fType.Elem()
 			}
 		}
-		if fType.Kind() != reflect.Struct {
+		if field.Anonymous {
+			if fType.Kind() == reflect.Struct {
+				b.addFieldsOf(fType)
+			}
+			continue
+		}
+		if !field.IsExported() || fType.Kind() != reflect.Struct {
 			continue
 		}
 		fqname := fType.String()

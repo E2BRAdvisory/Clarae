@@ -99,8 +99,39 @@ func (t *converter) add(structValue any) {
 	t.structTypes = append(t.structTypes, reflect.TypeOf(structValue))
 }
 
+// deepFields is the fields of a struct with those of its embedded structs flattened in. Like
+// encoding/json, when two fields end up with the same JSON name the one nearest to the surface wins
+// (the first one at equal depth): without that, a struct that shadows a field of its embedded one
+// would declare the property twice.
 func (t *converter) deepFields(typeOf reflect.Type) []reflect.StructField {
-	fields := make([]reflect.StructField, 0)
+	all := t.flatFields(typeOf, 0)
+	best := map[string]int{} // JSON name -> depth of the field kept
+	for _, f := range all {
+		name := t.getJSONFieldName(f.field, f.field.Type.Kind() == reflect.Pointer && f.field.Type.Elem().Kind() == reflect.Struct)
+		if d, ok := best[name]; !ok || f.depth < d {
+			best[name] = f.depth
+		}
+	}
+	fields := make([]reflect.StructField, 0, len(all))
+	seen := map[string]bool{}
+	for _, f := range all {
+		name := t.getJSONFieldName(f.field, f.field.Type.Kind() == reflect.Pointer && f.field.Type.Elem().Kind() == reflect.Struct)
+		if f.depth != best[name] || seen[name] {
+			continue
+		}
+		seen[name] = true
+		fields = append(fields, f.field)
+	}
+	return fields
+}
+
+type depthField struct {
+	field reflect.StructField
+	depth int
+}
+
+func (t *converter) flatFields(typeOf reflect.Type, depth int) []depthField {
+	fields := make([]depthField, 0)
 
 	if typeOf.Kind() == reflect.Pointer {
 		typeOf = typeOf.Elem()
@@ -116,14 +147,14 @@ func (t *converter) deepFields(typeOf reflect.Type) []reflect.StructField {
 		isPointer := kind == reflect.Pointer && f.Type.Elem().Kind() == reflect.Struct
 		switch {
 		case f.Anonymous && kind == reflect.Struct:
-			fields = append(fields, t.deepFields(f.Type)...)
+			fields = append(fields, t.flatFields(f.Type, depth+1)...)
 		case f.Anonymous && isPointer:
-			fields = append(fields, t.deepFields(f.Type.Elem())...)
+			fields = append(fields, t.flatFields(f.Type.Elem(), depth+1)...)
 		default:
 			// Check we have a json tag
 			jsonTag := t.getJSONFieldName(f, isPointer)
 			if jsonTag != "" {
-				fields = append(fields, f)
+				fields = append(fields, depthField{f, depth})
 			}
 		}
 	}
