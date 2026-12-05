@@ -11,14 +11,15 @@ Questa pagina è il punto d'ingresso alla documentazione del repository; la vers
 
 ## Fonti di verità
 
-| Documento                                 | Contenuto                                                                                                  |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [Specifications.md](../Specifications.md) | Specifica (v1.9): architettura, vincoli V-xx, decisioni D-xx, schema del database, API, protocollo di sync |
-| [ADR](adr/README.md)                      | Deviazioni e precisazioni rispetto allo spec, con il loro stato                                            |
-| [Roadmap](roadmap.md)                     | Piano di sviluppo per milestone, con work package, ordine e criteri di uscita                              |
-| [CHANGELOG](../CHANGELOG.md)              | Note di rilascio di ogni versione                                                                          |
-| [README](../README.md)                    | Presentazione, installazione rapida e ambiente di sviluppo                                                 |
-| [CONTRIBUTING](../CONTRIBUTING.md)        | Regole per contribuire                                                                                     |
+| Documento                                                                  | Contenuto                                                                                                                 |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [Specifications.md](../Specifications.md)                                  | Specifica (v1.9): architettura, vincoli V-xx, decisioni D-xx, schema del database, API, protocollo di sync                |
+| [ADR](adr/README.md)                                                       | Deviazioni e precisazioni rispetto allo spec, con il loro stato                                                           |
+| [Roadmap](roadmap.md)                                                      | Piano di sviluppo per milestone, con work package, ordine e criteri di uscita                                             |
+| [Analisi della parità della suite documenti](analysis/storytold-parity.md) | Gap matrix dei quattro editor d'ufficio con la suite di riferimento ([ADR-0080](adr/0080-parita-suite-di-riferimento.md)) |
+| [CHANGELOG](../CHANGELOG.md)                                               | Note di rilascio di ogni versione                                                                                         |
+| [README](../README.md)                                                     | Presentazione, installazione rapida e ambiente di sviluppo                                                                |
+| [CONTRIBUTING](../CONTRIBUTING.md)                                         | Regole per contribuire                                                                                                    |
 
 ## Da dove cominciare
 
