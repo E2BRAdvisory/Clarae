@@ -9,7 +9,8 @@ import "strconv"
 type entry struct {
 	nodes []*xnode
 	attrs []xattr
-	span  int // for a table cell: its gridSpan when it was read
+	span  int        // for a table cell: its gridSpan when it was read
+	fld   *fieldInfo // for a modelled field
 	// conts are the vertical-merge continuation cells below a table cell, in row order: what the
 	// reader folded into the origin cell (cell properties, attributes, paragraphs that hold
 	// bookmarks, fields or comment anchors) and the writer puts back on the continuation cells.

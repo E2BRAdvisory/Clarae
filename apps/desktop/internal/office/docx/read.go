@@ -22,9 +22,32 @@ type reader struct {
 	rels   map[string]opc.Relationship
 	source string // the document part, for resolving relationship targets
 
+	noImages bool // headers and footers: a picture stays an opaque atom (its rId would be the part's, not the document's)
 	counters map[string]map[int]int
 	images   []ImageInfo
 	seenImg  map[string]bool
+
+	// modelComments: comment ranges and references become the "comment" mark and the comment_anchor
+	// node (the body); elsewhere (notes) they stay opaque.
+	modelComments bool
+	cOpen         []string        // comment ranges open at this point, in the order they opened
+	cStarted      map[string]bool // ids whose range start was met
+	cAnchored     map[string]bool // ids that got a mark or a point anchor
+	// noteKnown (kind "footnote" or "endnote" -> ids of the notes the part has): a reference to one of
+	// them becomes a footnote_ref or endnote_ref node, and the ones met are recorded in noteRefs. A
+	// reference to anything else stays opaque.
+	noteKnown map[string]map[string]bool
+	noteRefs  map[string]map[string]bool
+
+	// Sections (the body only): the ids by w:sectPr node, to put on the paragraph that ends a section,
+	// and the ids met. hints: record w:lastRenderedPageBreak (RenderedBreak), counting the paragraphs
+	// (paraSeq) and the text of the current one (paraText).
+	secIDs   map[*xnode]string
+	secSeen  map[string]bool
+	hints    bool
+	rendered []RenderedBreak
+	paraSeq  int
+	paraText int
 }
 
 func (r *reader) setNode(n *Node, kv ...any) {
@@ -103,6 +126,10 @@ func (r *reader) blocks(kids []*xnode) []*Node {
 			flush()
 			out = append(out, r.table(k))
 		default:
+			if r.modelComments && k.NS == nsW && (k.Local == "commentRangeStart" || k.Local == "commentRangeEnd") {
+				r.commentBoundary(k.Local == "commentRangeStart", attrOf(k, "id"))
+				continue
+			}
 			flush()
 			kind := "other"
 			switch k.Local {
@@ -141,7 +168,11 @@ type pprops struct {
 	ilvl         int
 	hasNum       bool
 	numNode      *xnode
+	styleNode    *xnode
 	rest         []*xnode
+	// extra holds the other modelled attributes: spacing, keepNext, keepLines, pageBreakBefore,
+	// tabs, borders, shading.
+	extra map[string]any
 }
 
 func atoiStrict(s string) (int, bool) {
@@ -149,7 +180,7 @@ func atoiStrict(s string) (int, bool) {
 	return v, err == nil
 }
 
-func (r *reader) parsePPr(ppr *xnode) pprops {
+func parsePPr(ppr *xnode) pprops {
 	var pp pprops
 	if ppr == nil {
 		return pp
@@ -162,7 +193,7 @@ func (r *reader) parsePPr(ppr *xnode) pprops {
 		switch c.Local {
 		case "pStyle":
 			if pp.style == "" && c.wval() != "" {
-				pp.style = c.wval()
+				pp.style, pp.styleNode = c.wval(), c
 				continue
 			}
 		case "jc":
@@ -195,10 +226,50 @@ func (r *reader) parsePPr(ppr *xnode) pprops {
 					continue
 				}
 			}
+		case "spacing":
+			if pp.extra["spacing"] == nil {
+				if v, ok := parseSpacing(c); ok {
+					pp.setExtra("spacing", v)
+					continue
+				}
+			}
+		case "keepNext", "keepLines", "pageBreakBefore":
+			if pp.extra[c.Local] == nil && parseFlag(c) {
+				pp.setExtra(c.Local, true)
+				continue
+			}
+		case "tabs":
+			if pp.extra["tabs"] == nil {
+				if v, ok := parseTabs(c); ok {
+					pp.setExtra("tabs", v)
+					continue
+				}
+			}
+		case "pBdr":
+			if pp.extra["borders"] == nil {
+				if v, ok := parseBorders(c); ok {
+					pp.setExtra("borders", v)
+					continue
+				}
+			}
+		case "shd":
+			if pp.extra["shading"] == nil {
+				if v, ok := parseShading(c); ok {
+					pp.setExtra("shading", v)
+					continue
+				}
+			}
 		}
 		pp.rest = append(pp.rest, c)
 	}
 	return pp
+}
+
+func (pp *pprops) setExtra(k string, v any) {
+	if pp.extra == nil {
+		pp.extra = map[string]any{}
+	}
+	pp.extra[k] = v
 }
 
 func parseInd(c *xnode) (map[string]any, bool) {
@@ -257,7 +328,11 @@ func parseNumPr(c *xnode) (string, int, bool) {
 }
 
 func (r *reader) paragraph(p *xnode) (*Node, *listItem) {
-	pp := r.parsePPr(p.child(nsW, "pPr"))
+	pp := parsePPr(p.child(nsW, "pPr"))
+	if r.hints {
+		r.paraSeq++
+		r.paraText = 0
+	}
 	level := r.styles.headingLevel(pp.style)
 	var li *listItem
 	if pp.hasNum {
@@ -284,10 +359,24 @@ func (r *reader) paragraph(p *xnode) (*Node, *listItem) {
 	if pp.indent != nil {
 		n.set("indent", pp.indent)
 	}
+	for k, v := range pp.extra {
+		n.set(k, v)
+	}
+	var change map[string]any
+	pp.rest, change = r.takePPrChange(pp.rest)
+	if change != nil {
+		n.set("formatChange", change)
+	}
 	if len(pp.rest) > 0 || len(p.Attr) > 0 {
 		n.set("opaque", r.st.add(&entry{nodes: pp.rest, attrs: p.Attr}))
 	}
-	n.Content = coalesce(r.inlines(p, nil))
+	if r.secIDs != nil {
+		if id, ok := r.secIDs[p.child(nsW, "pPr").child(nsW, "sectPr")]; ok {
+			n.set("sect", id)
+			r.secSeen[id] = true
+		}
+	}
+	n.Content = coalesce(r.resolveComments(r.inlines(p, nil)))
 	return n, li
 }
 
@@ -329,9 +418,18 @@ func (r *reader) inlines(parent *xnode, base []Mark) []*Node {
 			field = append(field, k)
 			depth += d
 			if depth <= 0 {
-				out = append(out, r.atom(field, "field", base))
+				out = append(out, r.field(field, base))
 				field, depth = nil, 0
 			}
+			continue
+		}
+		if r.modelComments && k.NS == nsW && (k.Local == "commentRangeStart" || k.Local == "commentRangeEnd") {
+			flushPend()
+			typ := sentCommentEnd
+			if k.Local == "commentRangeStart" {
+				typ = sentCommentStart
+			}
+			out = append(out, &Node{Type: typ, Attrs: map[string]any{"id": attrOf(k, "id")}})
 			continue
 		}
 		if k.NS == nsW && invisibleInline[k.Local] {
@@ -345,24 +443,12 @@ func (r *reader) inlines(parent *xnode, base []Mark) []*Node {
 		switch {
 		case k.is(nsW, "r"):
 			r.run(k, base, &out)
+		case k.is(nsW, "fldSimple"):
+			out = append(out, r.fieldSimple(k, base))
 		case k.is(nsW, "hyperlink"):
 			r.hyperlink(k, base, &out)
 		case k.NS == nsW && (k.Local == "ins" || k.Local == "del" || k.Local == "moveFrom" || k.Local == "moveTo"):
-			typ := MarkInsertion
-			if k.Local == "del" || k.Local == "moveFrom" {
-				typ = MarkDeletion
-			}
-			m := newMark(typ)
-			if v, ok := k.wattr("author"); ok {
-				m.Attrs = map[string]any{"author": v}
-			}
-			if v, ok := k.wattr("date"); ok {
-				if m.Attrs == nil {
-					m.Attrs = map[string]any{}
-				}
-				m.Attrs["date"] = v
-			}
-			marks := append(copyMarks(base), m)
+			marks := append(copyMarks(base), r.revisionMark(k))
 			sortMarks(marks)
 			out = append(out, r.inlines(k, marks)...)
 		default:
@@ -475,7 +561,11 @@ func (r *reader) run(run *xnode, base []Mark, out *[]*Node) {
 		}
 		switch {
 		case c.is(nsW, "t") || c.is(nsW, "delText"):
-			text.WriteString(textKids(c))
+			tk := textKids(c)
+			text.WriteString(tk)
+			if r.hints {
+				r.paraText += utf16Len(tk)
+			}
 		case c.is(nsW, "tab"):
 			flushText()
 			*out = append(*out, &Node{Type: NodeTab, Marks: copyMarks(marks)})
@@ -496,7 +586,29 @@ func (r *reader) run(run *xnode, base []Mark, out *[]*Node) {
 				opaque(c)
 			}
 		case c.is(nsW, "lastRenderedPageBreak"):
-			// A cache of where Word last broke the page: Word recomputes it.
+			// A cache of where Word last broke the page: Word recomputes it. It is kept as a calibration hint.
+			if r.hints && len(r.rendered) < maxRenderedHints {
+				r.rendered = append(r.rendered, RenderedBreak{Para: r.paraSeq - 1, Offset: r.paraText})
+			}
+		case c.is(nsW, "commentReference") && r.modelComments && attrOf(c, "id") != "" && len(c.Attr) == 1:
+			flushText()
+			*out = append(*out, &Node{Type: sentCommentRef, Attrs: map[string]any{"id": attrOf(c, "id")}})
+		case (c.is(nsW, "footnoteReference") || c.is(nsW, "endnoteReference")) && len(c.Attr) == 1 && len(run.elems()) == 1+boolInt(rpr != nil) &&
+			r.noteKnown[strings.TrimSuffix(c.Local, "Reference")][attrOf(c, "id")]:
+			flushText()
+			typ, kind := NodeFootnoteRef, "footnote"
+			if c.Local == "endnoteReference" {
+				typ, kind = NodeEndnoteRef, "endnote"
+			}
+			id := attrOf(c, "id")
+			if r.noteRefs == nil {
+				r.noteRefs = map[string]map[string]bool{}
+			}
+			if r.noteRefs[kind] == nil {
+				r.noteRefs[kind] = map[string]bool{}
+			}
+			r.noteRefs[kind][id] = true
+			*out = append(*out, &Node{Type: typ, Attrs: map[string]any{"id": id}, Marks: copyMarks(marks)})
 		case c.is(nsW, "drawing"):
 			if img := r.image(run, rpr, c, base); img != nil {
 				flushText()
@@ -515,6 +627,8 @@ func runKind(c *xnode) string {
 	switch c.Local {
 	case "footnoteReference", "endnoteReference":
 		return "note"
+	case "footnoteRef", "endnoteRef":
+		return "noteref"
 	case "commentReference":
 		return "comment"
 	case "drawing":
@@ -539,6 +653,13 @@ func (r *reader) runMarks(rpr *xnode, base []Mark) []Mark {
 		if c.NS != nsW || seen[c.Local] {
 			rest = append(rest, c)
 			continue
+		}
+		if c.Local == "rPrChange" {
+			if m, ok := r.formatChangeMark(c); ok {
+				seen[c.Local] = true
+				marks = append(marks, m)
+				continue
+			}
 		}
 		m, ok := r.modelMark(c)
 		if !ok {
@@ -638,6 +759,12 @@ func (r *reader) modelMark(c *xnode) (Mark, bool) {
 			return Mark{}, false
 		}
 		return holder(newMark(MarkFontFamily, "value", v), "ascii"), true
+	case "lang":
+		v := c.wval()
+		if v == "" || len(v) > 64 {
+			return Mark{}, false
+		}
+		return holder(newMark(MarkLang, "value", v), "val"), true
 	}
 	return Mark{}, false
 }
@@ -671,6 +798,9 @@ var validUnderline = map[string]bool{
 // image reads a w:drawing that holds an embedded picture. It returns nil for anything else (a chart,
 // a shape, a text box, a linked picture), which then stays opaque.
 func (r *reader) image(run, rpr, drawing *xnode, base []Mark) *Node {
+	if r.noImages {
+		return nil
+	}
 	els := drawing.elems()
 	if len(els) != 1 || (!els[0].is(nsWP, "inline") && !els[0].is(nsWP, "anchor")) {
 		return nil
@@ -789,19 +919,37 @@ func (r *reader) table(tbl *xnode) *Node {
 	}
 	t := &Node{Type: NodeTable}
 	t.set("opaque", r.st.add(ent))
+	var grid []int
+	for _, gc := range tbl.child(nsW, "tblGrid").elems() {
+		if gc.is(nsW, "gridCol") {
+			v, _ := atoiStrict(attrOf(gc, "w"))
+			grid = append(grid, v)
+		}
+	}
 	open := map[int]*cellRef{}
 	var refs []*cellRef
 	for _, row := range rows {
 		rent := &entry{attrs: row.Attr}
 		col := 0
+		isHeader := false
+		var rowRev map[string]any
 		var tcs []*xnode
 		for _, k := range row.Kids {
 			switch {
 			case k.is(nsW, "tc"):
 				tcs = append(tcs, k)
 			case !k.isText():
+				if k.is(nsW, "trPr") {
+					var rev map[string]any
+					if k, rev = r.splitTrPr(k); rev != nil {
+						rowRev = rev
+					}
+				}
 				rent.nodes = append(rent.nodes, k)
 				if k.is(nsW, "trPr") {
+					if th := k.child(nsW, "tblHeader"); th != nil && parseFlag(th) {
+						isHeader = true
+					}
 					if gb := k.child(nsW, "gridBefore"); gb != nil {
 						if v, ok := atoiStrict(gb.wval()); ok && v > 0 && v < 64 {
 							col = v
@@ -811,6 +959,12 @@ func (r *reader) table(tbl *xnode) *Node {
 			}
 		}
 		rn := &Node{Type: NodeTableRow}
+		if isHeader {
+			rn.set("header", true)
+		}
+		if rowRev != nil {
+			rn.set("revision", rowRev)
+		}
 		if len(rent.nodes) > 0 || len(rent.attrs) > 0 {
 			rn.set("opaque", r.st.add(rent))
 		}
@@ -854,6 +1008,9 @@ func (r *reader) table(tbl *xnode) *Node {
 			if span > 1 {
 				cell.set("colspan", span)
 			}
+			if cw := gridWidths(grid, col, span); cw != nil {
+				cell.set("colwidth", cw)
+			}
 			if len(cent.nodes) > 0 || len(cent.attrs) > 0 {
 				cell.set("opaque", r.st.add(cent))
 			}
@@ -878,6 +1035,21 @@ func (r *reader) table(tbl *xnode) *Node {
 		}
 	}
 	return t
+}
+
+// gridWidths is the widths (twips) of the grid columns a cell covers, nil when the grid does not say.
+func gridWidths(grid []int, col, span int) []any {
+	if col < 0 || col+span > len(grid) {
+		return nil
+	}
+	out := make([]any, span)
+	for i := range out {
+		if grid[col+i] <= 0 {
+			return nil
+		}
+		out[i] = grid[col+i]
+	}
+	return out
 }
 
 // listBuilder turns consecutive numbered paragraphs into nested lists.

@@ -24,7 +24,21 @@ type writer struct {
 	usedImgs  map[string]bool
 	nextDocPr int
 	rPfx      string
-	usable    int // usable page width in twips
+	usable    int  // usable page width in twips
+	noImages  bool // a header or footer: an image node cannot be written there
+
+	revUsed map[int]bool // the ids of the revisions written in this save
+	nextRev int
+	// Comment range markers to write before and after a node (w:id values), and the ids of the notes.
+	cStart, cEnd map[*Node][]string
+	noteMap      map[string]map[string]string // kind -> id of the frontend -> w:id
+	noteSeen     map[string]map[string]bool   // kind -> w:id of the references written
+	noteNew      map[string]map[string]bool   // kind -> w:id of the notes the editor made
+
+	sec     *secPlan        // the section edits of this save (the body writer only)
+	secUsed map[string]bool // sections whose w:sectPr was written already
+	secBack map[string]bool
+	secOut  map[string]*xnode // the edited w:sectPr written, by section
 }
 
 var pPrRank = rankTable("rPr", "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
@@ -36,7 +50,7 @@ var pPrRank = rankTable("rPr", "pStyle", "keepNext", "keepLines", "pageBreakBefo
 var rPrRank = rankTable("lang", "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline",
 	"shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern",
 	"position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em",
-	"lang", "eastAsianLayout", "specVanish", "oMath")
+	"lang", "eastAsianLayout", "specVanish", "oMath", "rPrChange")
 
 var tcPrRank = rankTable("vAlign", "cnfStyle", "tcW", "gridSpan", "hMerge", "vMerge", "tcBorders", "shd", "noWrap", "tcMar",
 	"textDirection", "tcFitText", "vAlign", "hideMark", "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange")
@@ -169,35 +183,20 @@ func (w *writer) paragraph(n *Node, num *numRef, depth int) (*xnode, error) {
 	if num != nil {
 		add(w.b.with(w.b.el("numPr"), w.b.el("ilvl", "val", strconv.Itoa(num.lvl)), w.b.el("numId", "val", num.id)))
 	}
-	hasInd := false
-	if ind, ok := n.Attrs["indent"].(map[string]any); ok {
-		x := w.b.el("ind")
-		_, hanging := ind["hanging"]
-		for _, k := range []string{"left", "right", "firstLine", "hanging"} {
-			if k == "firstLine" && hanging {
-				continue
-			}
-			if v, ok := ind[k].(float64); ok && v >= 0 && v <= 31680 && !math.IsNaN(v) {
-				x.Attr = append(x.Attr, xattr{Prefix: w.b.apfx, Local: k, NS: nsW, Value: strconv.Itoa(int(math.Round(v)))})
-			}
-		}
-		if len(x.Attr) > 0 {
+	pk, wrote := buildPPr(w.b, n.Attrs)
+	kids = append(kids, pk...)
+	if fc, ok := n.Attrs["formatChange"].(map[string]any); ok {
+		if x := w.pPrChangeEl(fc); x != nil {
 			add(x)
-			hasInd = true
-		}
-	}
-	hasJc := false
-	if a := n.str("align"); a != "" {
-		v := map[string]string{"left": "left", "center": "center", "right": "right", "justify": "both"}[a]
-		if v != "" {
-			add(w.b.el("jc", "val", v))
-			hasJc = true
+			wrote["pPrChange"] = true
 		}
 	}
 	var attrs []xattr
 	tok := n.str("opaque")
+	var ownSect *xnode
+	again := false
 	if e := w.s.st.get(tok); e != nil {
-		again := w.usedRuns["p:"+tok]
+		again = w.usedRuns["p:"+tok]
 		w.usedRuns["p:"+tok] = true
 		attrs = append(attrs, e.attrs...)
 		if again {
@@ -206,15 +205,27 @@ func (w *writer) paragraph(n *Node, num *numRef, depth int) (*xnode, error) {
 		for _, x := range e.nodes {
 			if x.NS == nsW {
 				switch {
-				case x.Local == "pStyle" && style != "", x.Local == "numPr" && num != nil,
-					x.Local == "ind" && hasInd, x.Local == "jc" && hasJc:
+				case x.Local == "pStyle" && style != "", x.Local == "numPr" && num != nil, wrote[x.Local]:
 					continue
-				case x.Local == "sectPr" && again:
+				case x.Local == "sectPr":
+					ownSect = x // written below, once, by the section it ends
 					continue
 				}
 			}
-			add(x.clone())
+			c := x.clone()
+			if again && c.is(nsW, "rPr") {
+				// The mark of a paragraph that is written twice is not the same revision.
+				c.Kids = dropRevisionKids(c.Kids)
+			}
+			add(c)
 		}
+	}
+	if w.secUsed != nil {
+		if sc := w.sectionFor(n.str("sect"), ownSect, again); sc != nil {
+			add(sc)
+		}
+	} else if ownSect != nil && !again {
+		add(ownSect.clone())
 	}
 	p := w.b.el("p")
 	p.Attr = append(p.Attr, attrs...)
@@ -251,65 +262,123 @@ func builderFor(root *xnode, fallback builder) builder {
 	return rootPrefixes(root)
 }
 
+func dropRevisionKids(kids []*xnode) []*xnode {
+	out := kids[:0:0]
+	for _, k := range kids {
+		if k.NS == nsW && (k.Local == "ins" || k.Local == "del" || k.Local == "moveFrom" || k.Local == "moveTo") {
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
+}
+
+// unit is what one node, or a run of nodes with the same marks, writes: the elements, and the
+// comment range markers that open before and close after them.
+type unit struct {
+	marks         []Mark
+	run           bool // a w:r that more text can be added to
+	elems         []*xnode
+	before, after []*xnode
+}
+
 func (w *writer) inlines(nodes []*Node) ([]*xnode, error) {
-	var out []*xnode
-	for i := 0; i < len(nodes); {
-		n := nodes[i]
-		if n == nil || !isInlineType(n.Type) {
+	var units []*unit
+	for _, x := range nodes {
+		if x == nil || !isInlineType(x.Type) {
 			t := "null"
-			if n != nil {
-				t = n.Type
+			if x != nil {
+				t = x.Type
 			}
 			return nil, invalid("a %q node cannot be inline content", t)
 		}
-		lm, hasLink := findMark(n.Marks, MarkLink)
-		j := i + 1
-		if hasLink {
-			key := markKey(lm)
-			for j < len(nodes) && nodes[j] != nil {
-				m2, ok := findMark(nodes[j].Marks, MarkLink)
-				if !ok || markKey(m2) != key {
-					break
-				}
-				j++
-			}
-		}
-		var group []*xnode
-		var cur *xnode // the run being filled: nodes with the same marks share one
-		var curMarks []Mark
-		for _, x := range nodes[i:j] {
-			if !isInlineType(x.Type) {
-				return nil, invalid("a %q node cannot be inline content", x.Type)
-			}
-			if kids := w.runKids(x); kids != nil {
-				if cur != nil && marksEqual(curMarks, x.Marks) {
-					cur.Kids = append(cur.Kids, kids...)
-				} else {
-					cur = w.run(x.Marks, kids...)
-					curMarks = x.Marks
-					group = append(group, cur)
-				}
+		starts, ends := w.commentEdges(x)
+		if kids := w.runKids(x); kids != nil {
+			if n := len(units); n > 0 && units[n-1].run && marksEqual(units[n-1].marks, x.Marks) && len(starts) == 0 && len(units[n-1].after) == 0 {
+				u := units[n-1]
+				u.elems[0].Kids = append(u.elems[0].Kids, kids...)
+				u.after = append(u.after, ends...)
 				continue
 			}
-			cur = nil
-			g, err := w.inline(x)
-			if err != nil {
-				return nil, err
-			}
-			group = append(group, g...)
+			units = append(units, &unit{marks: x.Marks, run: true, elems: []*xnode{w.run(x.Marks, kids...)}, before: starts, after: ends})
+			continue
 		}
-		if hasLink && len(group) > 0 {
-			h, err := w.hyperlink(lm, group)
-			if err != nil {
-				return nil, err
+		g, err := w.inline(x)
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, &unit{marks: x.Marks, elems: g, before: starts, after: ends})
+	}
+	body, tail, err := w.group(units, 0)
+	if err != nil {
+		return nil, err
+	}
+	return append(body, tail...), nil
+}
+
+// wrapperMarks are the marks that become an element around runs, outermost first.
+var wrapperMarks = []string{MarkLink, MarkInsertion, MarkDeletion}
+
+// group wraps the units in the elements of their link, insertion and deletion marks. The range markers
+// that close after the last unit come back as tail: they go after the wrapper.
+func (w *writer) group(units []*unit, level int) (body, tail []*xnode, err error) {
+	if level == len(wrapperMarks) {
+		for i, u := range units {
+			body = append(body, u.before...)
+			body = append(body, u.elems...)
+			if i < len(units)-1 {
+				body = append(body, u.after...)
+			} else {
+				tail = u.after
 			}
-			out = append(out, h)
+		}
+		return body, tail, nil
+	}
+	typ := wrapperMarks[level]
+	keyOf := func(u *unit) (Mark, string, bool) {
+		m, ok := findMark(u.marks, typ)
+		if !ok {
+			return m, "", false
+		}
+		return m, markKey(m), true
+	}
+	for i := 0; i < len(units); {
+		m0, key, has := keyOf(units[i])
+		j := i + 1
+		for j < len(units) {
+			if _, k2, _ := keyOf(units[j]); k2 != key {
+				break
+			}
+			j++
+		}
+		b, t, err := w.group(units[i:j], level+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		if has && len(b) > 0 {
+			var wrapped *xnode
+			switch typ {
+			case MarkLink:
+				if wrapped, err = w.hyperlink(m0, b); err != nil {
+					return nil, nil, err
+				}
+			case MarkInsertion:
+				wrapped = w.revisionEl(m0, false, b)
+			default:
+				wrapped = w.revisionEl(m0, true, b)
+			}
+			body = append(body, wrapped)
 		} else {
-			out = append(out, group...)
+			body = append(body, b...)
+		}
+		if j < len(units) {
+			body = append(body, t...)
+		} else {
+			tail = t
 		}
 		i = j
 	}
-	return out, nil
+	return body, tail, nil
 }
 
 func (w *writer) hyperlink(m Mark, kids []*xnode) (*xnode, error) {
@@ -420,6 +489,12 @@ func (w *writer) inline(n *Node) ([]*xnode, error) {
 			return nil, err
 		}
 		return []*xnode{x}, nil
+	case NodeField:
+		return w.field(n)
+	case NodeCommentAnchor:
+		return nil, nil // its range markers are written by the unit
+	case NodeFootnoteRef, NodeEndnoteRef:
+		return w.noteRefRun(n)
 	case NodeOpaqueIn:
 		tok := n.str("opaque")
 		e := w.s.st.get(tok)
@@ -552,6 +627,20 @@ func (w *writer) rPr(marks []Mark) *xnode {
 				add(x)
 			} else {
 				add(w.b.el("rFonts", "ascii", v, "hAnsi", v, "cs", v))
+			}
+		case MarkLang:
+			v := m.str("value")
+			if v == "" || len(v) > 64 || hasControl(v) {
+				continue
+			}
+			if x := reuse(m, func(o *xnode) bool { return o.Local == "lang" && o.wval() == v }); x != nil {
+				add(x)
+			} else {
+				add(w.b.el("lang", "val", v))
+			}
+		case MarkFormatChange:
+			if !modelled["rPrChange"] {
+				add(w.rPrChangeEl(m))
 			}
 		case MarkOpaque:
 			if e := w.s.st.get(m.str("opaque")); e != nil {
@@ -761,6 +850,22 @@ func (w *writer) table(n *Node, depth int) (*xnode, error) {
 		}
 	}
 	even := max(w.usable/cols, 360)
+	// The widths the frontend gives (the colwidth of the cells, in twips): the first cell that covers a
+	// column and states a width wins.
+	hint := make([]int, cols)
+	for _, rp := range plan {
+		for _, s := range rp.slots {
+			if s.cont {
+				continue
+			}
+			cw, _ := s.cell.Attrs["colwidth"].([]any)
+			for k := 0; k < s.span && k < len(cw) && s.col+k < cols; k++ {
+				if v, ok := intIn(cw[k], 1, maxTabPos); ok && hint[s.col+k] == 0 {
+					hint[s.col+k] = v
+				}
+			}
+		}
+	}
 	for i := range widths {
 		switch {
 		case i < len(oldW) && oldW[i] > 0:
@@ -771,9 +876,27 @@ func (w *writer) table(n *Node, depth int) (*xnode, error) {
 			widths[i] = even
 		}
 	}
+	forceW := false
+	for i, v := range hint {
+		if v > 0 {
+			if i >= len(oldW) || oldW[i] != v {
+				forceW = true
+			}
+			widths[i] = v
+		}
+	}
 	var newGrid *xnode
 	if grid != nil && len(oldW) == cols {
 		newGrid = grid.clone()
+		gi := 0
+		for _, gc := range newGrid.elems() {
+			if gc.is(nsW, "gridCol") {
+				if gi < cols && oldW[gi] != widths[gi] {
+					setAttr(gc, nsW, w.b.apfx, "w", strconv.Itoa(widths[gi]))
+				}
+				gi++
+			}
+		}
 	} else {
 		newGrid = w.b.el("tblGrid")
 		if grid != nil {
@@ -783,19 +906,80 @@ func (w *writer) table(n *Node, depth int) (*xnode, error) {
 			newGrid.Kids = append(newGrid.Kids, w.b.el("gridCol", "w", strconv.Itoa(v)))
 		}
 	}
+	if forceW {
+		total := 0
+		for _, v := range widths {
+			total += v
+		}
+		if tw := tblPr.child(nsW, "tblW"); tw != nil {
+			if ty, _ := tw.wattr("type"); ty == "dxa" {
+				setAttr(tw, nsW, w.b.apfx, "w", strconv.Itoa(total))
+			}
+		}
+	}
 	tbl.Kids = append(tbl.Kids, tblPr, newGrid)
 	tbl.Kids = append(tbl.Kids, others...)
 	// Phase 2: the rows.
 	for _, rp := range plan {
 		tr := w.b.el("tr")
+		wantHeader, _ := rp.row.Attrs["header"].(bool)
+		var trPr *xnode
 		if rent := w.s.st.get(rp.row.str("opaque")); rent != nil {
 			tr.Attr = append(tr.Attr, rent.attrs...)
 			for _, x := range rent.nodes {
-				tr.Kids = append(tr.Kids, x.clone())
+				c := x.clone()
+				if c.is(nsW, "trPr") && trPr == nil {
+					trPr = c
+				}
+				tr.Kids = append(tr.Kids, c)
 			}
 		}
+		// The header row flag is modelled: a tblHeader that is on is replaced by the node's attribute.
+		if trPr != nil {
+			kept := trPr.Kids[:0:0]
+			for _, k := range trPr.Kids {
+				if !k.is(nsW, "tblHeader") || !parseFlag(k) {
+					kept = append(kept, k)
+				}
+			}
+			trPr.Kids = kept
+		}
+		if wantHeader {
+			if trPr == nil {
+				trPr = w.b.el("trPr")
+				tr.Kids = append(tr.Kids, trPr)
+			}
+			trPr.Kids = append(trPr.Kids, w.b.el("tblHeader"))
+		}
+		if rev, ok := rp.row.Attrs["revision"].(map[string]any); ok {
+			if x := w.rowRevisionEl(rev); x != nil {
+				if trPr == nil {
+					trPr = w.b.el("trPr")
+					tr.Kids = append(tr.Kids, trPr)
+				}
+				at := len(trPr.Kids)
+				for i, k := range trPr.Kids {
+					if k.is(nsW, "trPrChange") {
+						at = i
+						break
+					}
+				}
+				trPr.Kids = append(trPr.Kids, nil)
+				copy(trPr.Kids[at+1:], trPr.Kids[at:])
+				trPr.Kids[at] = x
+			}
+		}
+		if trPr != nil && len(trPr.Kids) == 0 && len(trPr.Attr) == 0 {
+			kept := tr.Kids[:0:0]
+			for _, k := range tr.Kids {
+				if k != trPr {
+					kept = append(kept, k)
+				}
+			}
+			tr.Kids = kept
+		}
 		for _, s := range rp.slots {
-			tc, err := w.cell(s, widths, depth+1)
+			tc, err := w.cell(s, widths, forceW, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -809,7 +993,7 @@ func (w *writer) table(n *Node, depth int) (*xnode, error) {
 	return tbl, nil
 }
 
-func (w *writer) cell(s *slot, widths []int, depth int) (*xnode, error) {
+func (w *writer) cell(s *slot, widths []int, forceW bool, depth int) (*xnode, error) {
 	tc := w.b.el("tc")
 	var kids []ranked
 	add := func(x *xnode) { kids = append(kids, ranked{tcPrRank.of(x), x}) }
@@ -827,6 +1011,9 @@ func (w *writer) cell(s *slot, widths []int, depth int) (*xnode, error) {
 				tc.Attr = append(tc.Attr, cc.attrs...)
 				for _, x := range cc.nodes {
 					if x.is(nsW, "tcW") {
+						if forceW {
+							continue
+						}
 						hasW = true
 					}
 					add(x.clone())
@@ -836,7 +1023,7 @@ func (w *writer) cell(s *slot, widths []int, depth int) (*xnode, error) {
 				}
 			} else {
 				for _, x := range e.nodes {
-					if x.is(nsW, "tcW") {
+					if x.is(nsW, "tcW") && !forceW {
 						add(x.clone())
 						hasW = true
 					}
@@ -866,7 +1053,7 @@ func (w *writer) cell(s *slot, widths []int, depth int) (*xnode, error) {
 				continue
 			}
 			if x.is(nsW, "tcW") {
-				if e.span != s.span { // merged or split by the user: the old width is wrong
+				if e.span != s.span || forceW { // merged or split by the user, or resized: the old width is wrong
 					continue
 				}
 				hasW = true

@@ -110,15 +110,23 @@ func TestOpenBasic(t *testing.T) {
 		switch n.str("kind") {
 		case "field":
 			fields++
-			if l := n.str("label"); l != "1" && l != "3 December 2026" {
+			if l := n.str("label"); l != "3 December 2026" {
 				t.Errorf("field label %q", l)
 			}
 		case "note":
 			notes++
 		}
 	}
-	if fields != 2 || notes != 1 {
+	if fields != 1 || notes != 0 {
 		t.Errorf("fields %d notes %d", fields, notes)
+	}
+	// The footnote reference is a node of its own (the note is in Result.Notes).
+	if refs := findAll(doc, NodeFootnoteRef); len(refs) != 1 || refs[0].str("id") != "2" {
+		t.Errorf("footnote references: %v", refs)
+	}
+	// PAGE is modelled (schema.md), DATE stays opaque.
+	if pf := findAll(doc, NodeField); len(pf) != 1 || pf[0].str("instr") != "PAGE \\* MERGEFORMAT" || pf[0].str("result") != "1" {
+		t.Errorf("page field: %v", pf)
 	}
 
 	// Lists.
@@ -543,28 +551,14 @@ func TestReadOnlyTriggers(t *testing.T) {
 		want  string
 		check func(t *testing.T, res *Result)
 	}{
-		{"insertion", simpleDocx(t, `<w:p><w:r><w:t>kept </w:t></w:r><w:ins w:id="1" w:author="Ann" w:date="2026-01-01T00:00:00Z"><w:r><w:t>added</w:t></w:r></w:ins><w:del w:id="2" w:author="Bob"><w:r><w:delText>removed</w:delText></w:r></w:del></w:p>`), ReasonRevisions,
-			func(t *testing.T, res *Result) {
-				a, d := textNode(res.Doc, "added"), textNode(res.Doc, "removed")
-				if a == nil || !hasMark(a, MarkInsertion) || d == nil || !hasMark(d, MarkDeletion) {
-					t.Fatalf("revisions are not flagged for display: %s", normalized(t, res.Doc))
-				}
-				if m, _ := findMark(a.Marks, MarkInsertion); m.str("author") != "Ann" {
-					t.Errorf("insertion mark %v", m)
-				}
-			}},
-		{"move", simpleDocx(t, `<w:p><w:moveFrom w:id="1" w:author="A"><w:r><w:t>m</w:t></w:r></w:moveFrom><w:moveTo w:id="2" w:author="A"><w:r><w:t>n</w:t></w:r></w:moveTo></w:p>`), ReasonRevisions, nil},
-		{"formatting change", simpleDocx(t, `<w:p><w:r><w:rPr><w:b/><w:rPrChange w:id="1" w:author="A"><w:rPr/></w:rPrChange></w:rPr><w:t>x</w:t></w:r></w:p>`), ReasonRevisions, nil},
-		{"trackRevisions", simpleDocx(t, `<w:p/>`, settings(`<w:trackRevisions/>`), settingsRels), ReasonRevisions, nil},
 		{"protection", simpleDocx(t, `<w:p/>`, settings(`<w:documentProtection w:edit="readOnly" w:enforcement="1"/>`), settingsRels), ReasonProtected, nil},
-		{"comments", simpleDocx(t, `<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>x</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>`), ReasonComments, nil},
-		{"comments part", simpleDocx(t, `<w:p/>`,
-			tpart{name: "word/comments.xml", ct: ctComments, data: []byte(`<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="0" w:author="A"><w:p/></w:comment></w:comments>`)},
+		{"table revision", simpleDocx(t, `<w:tbl><w:tblPr><w:tblPrChange w:id="1" w:author="A"><w:tblPr/></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`), ReasonRevisions, nil},
+		{"comments part that is not XML", simpleDocx(t, `<w:p/>`,
+			tpart{name: "word/comments.xml", ct: ctComments, data: []byte("<w:comments")},
 			tpart{name: "word/_rels/document.xml.rels", data: []byte(relsHead + rel("rId5", "comments", "comments.xml", false) + "</Relationships>")}), ReasonComments, nil},
 		{"signature", simpleDocx(t, `<w:p/>`, tpart{name: "_xmlsignatures/sig1.xml", data: []byte(`<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/>`)}), ReasonSigned, nil},
 		{"text box", simpleDocx(t, `<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>boxed</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent><w:p/></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`), ReasonTextBox, nil},
 		{"equation", simpleDocx(t, `<w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>`), ReasonEquation, nil},
-		{"columns", simpleDocx(t, `<w:p/><w:sectPr><w:cols w:num="2" w:space="708"/></w:sectPr>`), ReasonColumns, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -586,6 +580,10 @@ func TestReadOnlyTriggers(t *testing.T) {
 				t.Errorf("AddImage: %v", err)
 			}
 		})
+	}
+	// Columns do not make a document read-only any more (ADR-0083): it is edited in one column and w:cols is kept.
+	if _, res := mustOpen(t, simpleDocx(t, `<w:p/><w:sectPr><w:cols w:num="2" w:space="708"/></w:sectPr>`)); res.ReadOnly || res.Section.Columns != 2 {
+		t.Errorf("columns: readOnly=%v columns=%d", res.ReadOnly, res.Section.Columns)
 	}
 	// A document with none of them is editable: revisions off, columns 1, protection not enforced.
 	_, res := mustOpen(t, simpleDocx(t, `<w:p/><w:sectPr><w:cols w:num="1"/></w:sectPr>`, settings(`<w:trackRevisions w:val="0"/><w:documentProtection w:enforcement="0"/>`), settingsRels))
@@ -613,7 +611,7 @@ func TestOpaqueNodesAreNotDuplicated(t *testing.T) {
 	body := `<w:p w14:paraId="AAAA" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:pPr><w:keepNext/><w:sectPr><w:pgSz w:w="1" w:h="2"/></w:sectPr></w:pPr><w:bookmarkStart w:id="7" w:name="bm"/><w:r><w:t>ab</w:t></w:r></w:p>`
 	s, res := mustOpen(t, simpleDocx(t, body))
 	p := res.Doc.Content[0]
-	p2 := &Node{Type: NodeParagraph, Attrs: map[string]any{"opaque": p.str("opaque")}, Content: []*Node{{Type: NodeText, Text: "b"}}}
+	p2 := &Node{Type: NodeParagraph, Attrs: map[string]any{"opaque": p.str("opaque"), "keepNext": true}, Content: []*Node{{Type: NodeText, Text: "b"}}}
 	p.Content[1].Text = "a"
 	res.Doc.Content = append(res.Doc.Content, p2)
 	_, x := reopen(t, s, res.Doc)

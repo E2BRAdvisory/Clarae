@@ -72,6 +72,22 @@ type Result struct {
 	Reason   string      `json:"reason,omitempty"`  // the first of Reasons
 	Reasons  []string    `json:"reasons,omitempty"` // codes, see schema.md
 	Images   []ImageInfo `json:"images"`
+	// HeaderFooter are the headers and footers of the last section, as documents of the same schema.
+	HeaderFooter HeaderFooter `json:"headerFooter"`
+	// Comments are the comments of the margin, in file order (see Comment); the anchors are in Doc.
+	Comments []Comment `json:"comments"`
+	// Notes are the footnotes and endnotes as documents of the same schema; the references are nodes of Doc.
+	Notes Notes `json:"notes"`
+	// TrackChanges: the document records the changes made to it (w:trackRevisions).
+	TrackChanges bool `json:"trackChanges"`
+	// Sections lists every section of the document in order (see SectionInfo); HFParts are the headers
+	// and footers they refer to, by relationship id (HFRef.Rid), for every section and not only the last.
+	Sections []SectionInfo     `json:"sections"`
+	HFParts  map[string]HFPart `json:"hfParts"`
+	// Pages is the page count Word saved (docProps/app.xml; 0 when unknown) and RenderedBreaks the places
+	// Word's last pagination broke a page: hints for calibrating the layout, nothing else.
+	Pages          int             `json:"pages,omitempty"`
+	RenderedBreaks []RenderedBreak `json:"renderedBreaks,omitempty"`
 }
 
 // Session is an open document: the original package, kept so that what the engine does not model is
@@ -98,7 +114,23 @@ type Session struct {
 	// back and the next Save writes them again.
 	stash     map[string]*stashedImage
 	nextDocPr int
+	hf        *hfState
 	closed    bool
+
+	cmt       *commentState        // the comments (comments.go)
+	cmtBad    bool                 // a comments part the engine cannot model: the document is read-only
+	track     bool                 // w:trackRevisions in the settings
+	notes     map[string]*notePart // "footnote" and "endnote"
+	maxAnnoID int                  // the largest w:id of the annotations the parts have
+
+	// Sections (sections.go): the ids in document order, the current w:sectPr of each (the last one is
+	// s.sect), the ids by node (including nodes replaced by an edit, the opaque entries still hold them)
+	// and the sections whose break was removed.
+	secIDs    []string
+	secNodes  map[string]*xnode
+	secNodeID map[*xnode]string
+	secGone   map[string]bool
+	secFinal  string
 }
 
 // Kind implements session.Session.
@@ -110,7 +142,7 @@ func (s *Session) Close() error {
 	defer s.mu.Unlock()
 	s.closed = true
 	s.pkg, s.root, s.body, s.sect, s.st, s.styles, s.num, s.baseline = nil, nil, nil, nil, nil, nil, nil, nil
-	s.stash = nil
+	s.stash, s.hf, s.cmt, s.notes = nil, nil, nil, nil
 	return nil
 }
 
@@ -236,7 +268,11 @@ func Open(data []byte, lim opc.Limits) (*Session, *Result, error) {
 	for _, r := range rs {
 		rels[r.ID] = r
 	}
-	rd := &reader{st: s.st, styles: s.styles, num: s.num, pkg: pkg, rels: rels, source: docPt, seenImg: map[string]bool{}}
+	s.readComments()
+	known := s.parseNotes()
+	s.initSections()
+	rd := &reader{st: s.st, styles: s.styles, num: s.num, pkg: pkg, rels: rels, source: docPt, seenImg: map[string]bool{},
+		modelComments: true, noteKnown: known, secIDs: s.secNodeID, secSeen: map[string]bool{}, hints: true}
 	doc := &Node{Type: NodeDoc, Content: rd.blocks(content)}
 	if len(doc.Content) == 0 {
 		doc.Content = []*Node{{Type: NodeParagraph}}
@@ -251,6 +287,13 @@ func Open(data []byte, lim opc.Limits) (*Session, *Result, error) {
 		return nil, nil, invalid("the document cannot be encoded: %v", err)
 	}
 	res := &Result{Doc: doc, Styles: s.styles.infos(), Section: s.section(), ReadOnly: s.readOnly, Reasons: s.reasons, Images: rd.images}
+	res.HeaderFooter = s.readHF()
+	res.Sections, res.HFParts = s.readSections(rd.secSeen, &res.HeaderFooter)
+	res.Pages, res.RenderedBreaks = s.pageCount(), rd.rendered
+	res.Notes = s.readNoteDocs(rd.noteRefs)
+	res.Comments = append([]Comment{}, s.cmt.list...)
+	res.TrackChanges = s.track
+	s.maxAnnoID = s.maxAnnotation()
 	if res.Images == nil {
 		res.Images = []ImageInfo{}
 	}
@@ -261,42 +304,7 @@ func Open(data []byte, lim opc.Limits) (*Session, *Result, error) {
 }
 
 func (s *Session) section() Section {
-	sec := Section{PageW: 12240, PageH: 15840, MarginTop: 1440, MarginRight: 1440, MarginBottom: 1440, MarginLeft: 1440, Header: 720, Footer: 720, Columns: 1}
-	if s.sect == nil {
-		return sec
-	}
-	num := func(n *xnode, name string, dst *int) {
-		if n == nil {
-			return
-		}
-		if v, ok := n.wattr(name); ok {
-			if i, ok := atoiStrict(v); ok && i >= 0 && i < 1_000_000 {
-				*dst = i
-			}
-		}
-	}
-	if sz := s.sect.child(nsW, "pgSz"); sz != nil {
-		num(sz, "w", &sec.PageW)
-		num(sz, "h", &sec.PageH)
-		if o, _ := sz.wattr("orient"); o == "landscape" {
-			sec.Landscape = true
-		}
-	}
-	if mar := s.sect.child(nsW, "pgMar"); mar != nil {
-		num(mar, "top", &sec.MarginTop)
-		num(mar, "right", &sec.MarginRight)
-		num(mar, "bottom", &sec.MarginBottom)
-		num(mar, "left", &sec.MarginLeft)
-		num(mar, "header", &sec.Header)
-		num(mar, "footer", &sec.Footer)
-		num(mar, "gutter", &sec.Gutter)
-	}
-	if c := s.sect.child(nsW, "cols"); c != nil {
-		num(c, "num", &sec.Columns)
-		if sec.Columns < 1 {
-			sec.Columns = 1
-		}
-	}
+	sec, _ := readSection(s.sect)
 	return sec
 }
 
@@ -304,6 +312,12 @@ func (s *Session) section() Section {
 // document is exactly what Open (or the last Save) produced, the whole package is. It fails with
 // "read-only:" for a document that opened read-only.
 func (s *Session) Save(docJSON []byte) ([]byte, error) {
+	return s.SaveWith(docJSON, SaveOptions{})
+}
+
+// SaveWith is Save that also writes styles and the headers and footers of the last section. The
+// package is only changed when everything validated: an error leaves the session as it was.
+func (s *Session) SaveWith(docJSON []byte, opt SaveOptions) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -329,7 +343,35 @@ func (s *Session) Save(docJSON []byte) ([]byte, error) {
 	if err != nil {
 		return nil, invalid("the document cannot be encoded: %v", err)
 	}
-	if bytes.Equal(canon, s.baseline) {
+	curComments := opt.Comments
+	if curComments == nil {
+		curComments = s.cmt.list
+	}
+	cmtIDs, err := s.checkComments(curComments)
+	if err != nil {
+		return nil, err
+	}
+	nchk, err := s.checkNotes(opt.Notes)
+	if err != nil {
+		return nil, err
+	}
+	cmtChanged := false
+	if opt.Comments != nil {
+		if jb, err := json.Marshal(opt.Comments); err != nil || string(jb) != s.cmt.baseline {
+			cmtChanged = true
+		}
+	}
+	trackChanged := opt.TrackChanges != nil && *opt.TrackChanges != s.track
+	bodyChanged := !bytes.Equal(canon, s.baseline) && !sameWithoutColwidth(&doc, canon, s.baseline)
+	bodyChanged = bodyChanged || (opt.Comments != nil && s.commentIDsChanged(opt.Comments))
+	tmpRoot := *s.root
+	tmpRoot.Attr = append([]xattr(nil), s.root.Attr...)
+	secPlan, err := s.planSections(&doc, opt.Sections, rootPrefixes(&tmpRoot))
+	if err != nil {
+		return nil, err
+	}
+	bodyChanged = bodyChanged || secPlan.touch
+	if !bodyChanged && secPlan.finalEdit == nil && len(opt.Styles) == 0 && opt.HeaderFooter == nil && !cmtChanged && !trackChanged && !s.notesDiffer(nchk) {
 		out, err := s.pkg.Bytes()
 		return out, wrapOPC(err)
 	}
@@ -337,26 +379,97 @@ func (s *Session) Save(docJSON []byte) ([]byte, error) {
 	rc := *s.root
 	rc.Attr = append([]xattr(nil), s.root.Attr...)
 	s.num.cursor = 0
-	w := &writer{s: s, reserved: s.stashIDs(), root: &rc, usedOnce: map[string]bool{}, usedRuns: map[string]bool{}, usedImgs: map[string]bool{}, nextDocPr: s.nextDocPr}
+	w := &writer{s: s, reserved: s.stashIDs(), root: &rc, usedOnce: map[string]bool{}, usedRuns: map[string]bool{}, usedImgs: map[string]bool{}, nextDocPr: s.nextDocPr,
+		revUsed: map[int]bool{}, nextRev: s.maxAnnoID, noteMap: nchk.ids, noteNew: nchk.isNew,
+		sec: secPlan, secUsed: map[string]bool{}, secOut: map[string]*xnode{}, secBack: map[string]bool{}}
 	w.b = rootPrefixes(&rc)
 	if rs, err := s.pkg.Rels(s.docPt); err == nil {
 		w.rels = rs
 	} else {
 		return nil, wrapOPC(err)
 	}
-	sec := s.section()
+	sec, _ := readSection(s.sect)
+	if secPlan.final != nil {
+		sec, _ = readSection(secPlan.final)
+	}
 	w.usable = max(sec.PageW-sec.MarginLeft-sec.MarginRight, 1440)
-	kids, err := w.blocks(doc.Content, 0)
+
+	// Styles first: a heading may need one. The set is replaced by an edited copy and restored when
+	// the save fails, so that a refused save leaves nothing behind.
+	oldStyles := s.styles
+	committed := false
+	defer func() {
+		if !committed {
+			s.styles = oldStyles
+		}
+	}()
+	if len(opt.Styles) > 0 {
+		in := make([]StyleInfo, len(opt.Styles))
+		for i, st := range opt.Styles {
+			st.PPr, st.RPr = cleanAttrs(copyMap(st.PPr)), cleanAttrs(copyMap(st.RPr))
+			in[i] = st
+		}
+		var root *xnode
+		if s.styles.root != nil {
+			root = s.styles.root.clone()
+		}
+		ns := newStyleSet(root)
+		ns.dirty = s.styles.dirty
+		if _, err := ns.upsert(in, builderFor(root, w.b)); err != nil {
+			return nil, err
+		}
+		s.styles = ns
+	}
+	plan, err := s.planHF(opt.HeaderFooter, w)
 	if err != nil {
 		return nil, err
 	}
-	if len(kids) == 0 || !kids[len(kids)-1].is(nsW, "p") {
-		kids = append(kids, w.emptyP())
+	sect := s.sect
+	if plan.sect != nil {
+		sect = plan.sect
+	}
+	if secPlan.finalEdit != nil {
+		// The edit of the last section applies on top of what the headers and footers changed in it.
+		var base *xnode
+		switch {
+		case plan.sect != nil:
+			base = plan.sect
+		case s.sect != nil:
+			base = s.sect.clone()
+		default:
+			base = w.b.el("sectPr")
+		}
+		if err := applySectionEdit(base, secPlan.finalEdit, w.b); err != nil {
+			return nil, err
+		}
+		sect = base
+		plan.sect = base
+	}
+
+	var content []*xnode
+	if bodyChanged {
+		if err := w.planAnchors(&doc, curComments, cmtIDs); err != nil {
+			return nil, err
+		}
+		kids, err := w.blocks(doc.Content, 0)
+		if err != nil {
+			return nil, err
+		}
+		if len(kids) == 0 || !kids[len(kids)-1].is(nsW, "p") {
+			kids = append(kids, w.emptyP())
+		}
+		content = kids
+	} else {
+		for _, k := range s.body.Kids {
+			if k != s.sect {
+				content = append(content, k)
+			}
+		}
 	}
 	nb := *s.body
-	nb.Kids = kids
-	if s.sect != nil {
-		nb.Kids = append(nb.Kids, s.sect)
+	nb.Kids = content
+	if sect != nil {
+		nb.Kids = append(nb.Kids[:len(nb.Kids):len(nb.Kids)], sect)
 	}
 	rc.Kids = make([]*xnode, len(s.root.Kids))
 	for i, k := range s.root.Kids {
@@ -366,17 +479,76 @@ func (s *Session) Save(docJSON []byte) ([]byte, error) {
 			rc.Kids[i] = k
 		}
 	}
-	docXML := serialize(&rc)
+	writeDoc := bodyChanged || plan.sect != nil
+	var docXML []byte
+	if writeDoc {
+		docXML = serialize(&rc)
+	}
+	// Comments, notes and settings: planned now that the body is written (the references it has are known).
+	cout := &cmtOut{}
+	var dead map[string]bool
+	if opt.Comments != nil {
+		listed := map[string]bool{}
+		for _, c := range opt.Comments {
+			listed[c.ID] = true
+		}
+		dead = map[string]bool{}
+		for _, id := range s.cmt.order {
+			if !listed[id] {
+				dead[s.cmt.items[id].wid] = true
+			}
+		}
+		co, err := s.planComments(opt.Comments, cmtIDs, w)
+		if err != nil {
+			return nil, err
+		}
+		cout.parts, cout.commit = co.parts, co.commit
+	}
+	if err := s.planNotes(nchk, bodyChanged, dead, w, cout); err != nil {
+		return nil, err
+	}
+	plan.parts = append(plan.parts, cout.parts...)
+	plan.commit = append(plan.commit, cout.commit...)
+	var track *bool
+	if trackChanged {
+		track = opt.TrackChanges
+		v := *track
+		plan.commit = append(plan.commit, func() { s.track = v })
+	}
+	if plan.even != nil || track != nil {
+		set, err := s.planSettings(plan.even, track, w)
+		if err != nil {
+			return nil, err
+		}
+		plan.settings = set
+	}
 
 	// Commit: nothing above changed the package.
-	if err := s.pkg.SetPart(s.docPt, "", docXML); err != nil {
-		return nil, wrapOPC(err)
+	if writeDoc {
+		if err := s.pkg.SetPart(s.docPt, "", docXML); err != nil {
+			return nil, wrapOPC(err)
+		}
 	}
 	if s.styles.dirty && s.styles.root != nil {
 		if err := s.pkg.SetPart(s.stylesPart, "", serialize(s.styles.root)); err != nil {
 			return nil, wrapOPC(err)
 		}
 		s.styles.dirty = false
+	}
+	for _, hp := range plan.parts {
+		if err := s.pkg.SetPart(hp.name, hp.ct, hp.data); err != nil {
+			return nil, wrapOPC(err)
+		}
+		if hp.relsDirty {
+			if err := s.pkg.SetRels(hp.name, hp.rels); err != nil {
+				return nil, wrapOPC(err)
+			}
+		}
+	}
+	if sp := plan.settings; sp != nil {
+		if err := s.pkg.SetPart(sp.name, sp.ct, sp.data); err != nil {
+			return nil, wrapOPC(err)
+		}
 	}
 	if s.num.dirty && s.num.root != nil {
 		if !s.pkg.Has(s.numPart) {
@@ -427,8 +599,19 @@ func (s *Session) Save(docJSON []byte) ([]byte, error) {
 		}
 	}
 	s.root, s.body = &rc, &nb
+	s.sect = sect
+	s.commitSections(secPlan, w.secOut, w.secBack, sect)
+	if sect != nil {
+		s.secNodeID[sect] = s.secFinal
+	}
 	s.nextDocPr = w.nextDocPr
-	s.baseline = canon
+	if bodyChanged {
+		s.baseline = canon
+	}
+	for _, f := range plan.commit {
+		f()
+	}
+	committed = true
 	out, err := s.pkg.Bytes()
 	return out, wrapOPC(err)
 }
@@ -597,4 +780,28 @@ func (s *Session) AddImage(data []byte, contentType string) (AddedImage, error) 
 	s.added[id] = true
 	out.RID = id
 	return out, nil
+}
+
+func copyMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		switch x := v.(type) {
+		case map[string]any:
+			v = copyMap(x)
+		case []any:
+			c := make([]any, len(x))
+			for i, e := range x {
+				if em, ok := e.(map[string]any); ok {
+					e = copyMap(em)
+				}
+				c[i] = e
+			}
+			v = c
+		}
+		out[k] = v
+	}
+	return out
 }

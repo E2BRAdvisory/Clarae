@@ -8,41 +8,54 @@ import (
 
 // The codes of Result.Reasons: why a document opens read-only (ADR-0076 §4).
 const (
-	ReasonRevisions  = "revisions"  // tracked changes in the text or in the settings
-	ReasonComments   = "comments"   // comments in the margin
-	ReasonProtected  = "protected"  // documentProtection with enforcement
-	ReasonSigned     = "signed"     // a digital signature
-	ReasonTextBox    = "textbox"    // a text box or shape with text
-	ReasonEquation   = "equation"   // Office Math
-	ReasonColumns    = "columns"    // a section with several columns
+	ReasonRevisions = "revisions" // tracked changes the engine does not model (section, table, cell and grid changes)
+	ReasonComments  = "comments"  // a comments part the engine cannot read or model
+	ReasonProtected = "protected" // documentProtection with enforcement
+	ReasonSigned    = "signed"    // a digital signature
+	ReasonTextBox   = "textbox"   // a text box or shape with text
+	ReasonEquation  = "equation"  // Office Math
+	// ReasonColumns is no longer produced (ADR-0083 decision 5): a section with several columns is edited in
+	// one column, its w:cols is kept as it is. The code stays for the frontends that know it.
+	ReasonColumns    = "columns"
 	ReasonUnreadable = "unreadable" // settings.xml cannot be read, so protection is unknown
 )
 
+// revisionElements are the tracked changes the engine does not model, which keep a document read-only.
+// The modelled ones (w:ins, w:del, w:moveFrom, w:moveTo, w:rPrChange, w:pPrChange, the revisions of a
+// table row and w:cellIns, w:cellDel) are not in it; see revisions.go.
 var revisionElements = map[string]bool{
-	"ins": true, "del": true, "moveFrom": true, "moveTo": true, "rPrChange": true, "pPrChange": true,
 	"sectPrChange": true, "tblPrChange": true, "tcPrChange": true, "trPrChange": true, "tblGridChange": true,
-	"numberingChange": true, "cellIns": true, "cellDel": true, "cellMerge": true,
+	"numberingChange": true, "cellMerge": true,
+}
+
+// hasCommentAnchors tells whether a part has comment ranges or references.
+func hasCommentAnchors(root *xnode) bool {
+	found := false
+	root.walk(func(e *xnode) {
+		if e.NS == nsW && (e.Local == "commentReference" || e.Local == "commentRangeStart" || e.Local == "commentRangeEnd") {
+			found = true
+		}
+	})
+	return found
 }
 
 // scanReadOnly lists the reasons the document must not be rewritten, in a fixed order.
 func (s *Session) scanReadOnly() []string {
 	found := map[string]bool{}
-	s.root.walk(func(e *xnode) {
+	walkReasons(s.root, found)
+	return s.scanParts(found)
+}
+
+// walkReasons marks the reasons for read-only the elements of a part give.
+func walkReasons(root *xnode, found map[string]bool) {
+	root.walk(func(e *xnode) {
 		switch e.NS {
 		case nsW:
 			switch {
 			case revisionElements[e.Local]:
 				found[ReasonRevisions] = true
-			case e.Local == "commentReference" || e.Local == "commentRangeStart":
-				found[ReasonComments] = true
 			case e.Local == "txbxContent":
 				found[ReasonTextBox] = true
-			case e.Local == "cols":
-				if v, ok := e.wattr("num"); ok {
-					if n, ok := atoiStrict(v); ok && n > 1 {
-						found[ReasonColumns] = true
-					}
-				}
 			}
 		case nsWPS:
 			if e.Local == "txbx" {
@@ -58,15 +71,13 @@ func (s *Session) scanReadOnly() []string {
 			}
 		}
 	})
-	// Comments part with at least one comment.
-	if r, ok := findRel(s.pkg, s.docPt, "/comments"); ok {
-		if t, ok := opc.ResolveTarget(s.docPt, r); ok {
-			if b, err := s.pkg.ReadPart(t); err == nil {
-				if cr, err := parseXML(b, maxDocXMLNode); err != nil || cr.child(nsW, "comment") != nil {
-					found[ReasonComments] = true
-				}
-			}
-		}
+}
+
+// scanParts adds the reasons the other parts of the package give and returns all of them in order.
+func (s *Session) scanParts(found map[string]bool) []string {
+	// A comments part the engine cannot read or model (readComments).
+	if s.cmtBad {
+		found[ReasonComments] = true
 	}
 	// Settings: track changes on, protection.
 	if r, ok := findRel(s.pkg, s.docPt, "/settings"); ok {
@@ -79,11 +90,7 @@ func (s *Session) scanReadOnly() []string {
 			if err != nil || st == nil || !st.is(nsW, "settings") {
 				found[ReasonUnreadable] = true
 			} else {
-				if tr := st.child(nsW, "trackRevisions"); tr != nil {
-					if v, ok := tr.wattr("val"); !ok || isTrue(v) {
-						found[ReasonRevisions] = true
-					}
-				}
+				s.track = flagOn(st.child(nsW, "trackRevisions"))
 				if dp := st.child(nsW, "documentProtection"); dp != nil {
 					if v, ok := dp.wattr("enforcement"); ok && isTrue(v) && v != "" {
 						found[ReasonProtected] = true

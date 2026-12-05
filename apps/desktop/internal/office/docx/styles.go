@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,14 @@ type StyleInfo struct {
 	Default bool   `json:"default,omitempty"`
 	// Heading is 1..6 for a style that is a heading (by name, id or outline level), else 0.
 	Heading int `json:"heading,omitempty"`
+	// Next is the style a new paragraph after one of this style gets (w:next).
+	Next    string `json:"next,omitempty"`
+	QFormat bool   `json:"qFormat,omitempty"`
+	// PPr and RPr are the modelled paragraph and character properties of a paragraph or character
+	// style (schema.md: the same attributes as a paragraph node, and the keys of a character style
+	// listed there). What the engine does not model stays in the file and is kept on save.
+	PPr map[string]any `json:"pPr,omitempty"`
+	RPr map[string]any `json:"rPr,omitempty"`
 }
 
 type styleDef struct {
@@ -158,9 +167,26 @@ func (ss *styleSet) headingLevel(id string) int {
 func (ss *styleSet) infos() []StyleInfo {
 	out := make([]StyleInfo, 0, len(ss.list))
 	for _, d := range ss.list {
-		out = append(out, StyleInfo{ID: d.id, Name: d.name, Kind: d.kind, BasedOn: d.basedOn, Default: d.def, Heading: ss.headingLevel(d.id)})
+		out = append(out, ss.info(d))
 	}
 	return out
+}
+
+func (ss *styleSet) info(d *styleDef) StyleInfo {
+	si := StyleInfo{ID: d.id, Name: d.name, Kind: d.kind, BasedOn: d.basedOn, Default: d.def, Heading: ss.headingLevel(d.id)}
+	si.Next = d.node.child(nsW, "next").wval()
+	si.QFormat = d.node.child(nsW, "qFormat") != nil
+	if d.kind == "paragraph" {
+		if m := parsePPr(d.node.child(nsW, "pPr")).attrMap(); len(m) > 0 {
+			si.PPr = m
+		}
+	}
+	if d.kind == "paragraph" || d.kind == "character" {
+		if m, _ := parseRPr(d.node.child(nsW, "rPr")); len(m) > 0 {
+			si.RPr = m
+		}
+	}
+	return si
 }
 
 func (ss *styleSet) defaultParagraph() string {
@@ -215,4 +241,175 @@ func (ss *styleSet) styleForHeading(level int, b builder) (string, bool) {
 	ss.level[id] = level
 	ss.dirty = true
 	return id, true
+}
+
+// maxStyleEdits bounds the styles one Save may add or change.
+const maxStyleEdits = 4096
+
+var styleRank = rankTable("rsid", "name", "aliases", "basedOn", "next", "link", "autoRedefine", "hidden", "uiPriority",
+	"semiHidden", "unhideWhenUsed", "qFormat", "locked", "personal", "personalCompose", "personalReply", "rsid",
+	"pPr", "rPr", "tblPr", "trPr", "tcPr", "tblStylePr")
+
+func sameJSON(a, b map[string]any) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
+func validStyleID(id string) bool {
+	return id != "" && len(id) <= 128 && !hasControl(id)
+}
+
+// upsert adds the styles that are new and changes the ones whose modelled properties differ from the
+// file: name, basedOn, next, qFormat, pPr and rPr of a paragraph or character style. Everything else
+// of an existing style (and the styles that are not given) is kept. It reports whether the part changed.
+func (ss *styleSet) upsert(in []StyleInfo, b builder) (bool, error) {
+	if len(in) == 0 {
+		return false, nil
+	}
+	if len(in) > maxStyleEdits {
+		return false, tooLarge("%d styles to write (limit %d)", len(in), maxStyleEdits)
+	}
+	if ss.root == nil {
+		return false, unsupported("the document has no styles part to write styles into")
+	}
+	known := map[string]bool{}
+	for id := range ss.byID {
+		known[id] = true
+	}
+	seen := map[string]bool{}
+	for _, s := range in {
+		if !validStyleID(s.ID) || seen[s.ID] {
+			return false, invalid("a style id is empty, too long, has a control character or is repeated")
+		}
+		seen[s.ID] = true
+		known[s.ID] = true
+	}
+	// An echoed style that is as it is in the file needs no checks (a table style the frontend lists
+	// stays a table style); every other one is validated before the first is written.
+	same := make([]bool, len(in))
+	for i, s := range in {
+		if d := ss.byID[s.ID]; d != nil {
+			cur := ss.info(d)
+			same[i] = cur.Name == s.Name && cur.BasedOn == s.BasedOn && cur.Next == s.Next && cur.QFormat == s.QFormat &&
+				sameJSON(cur.PPr, s.PPr) && sameJSON(cur.RPr, s.RPr)
+		}
+		if same[i] {
+			continue
+		}
+		kind := s.Kind
+		if d := ss.byID[s.ID]; d != nil {
+			kind = d.kind
+		}
+		if kind == "" {
+			kind = "paragraph"
+		}
+		if kind != "paragraph" && kind != "character" {
+			return false, invalid("the style %q is a %s style, which the editor does not write", s.ID, kind)
+		}
+		if s.Kind != "" && s.Kind != kind {
+			return false, invalid("the style %q is a %s style, not a %s one", s.ID, kind, s.Kind)
+		}
+		if strings.TrimSpace(s.Name) == "" || len(s.Name) > 255 || hasControl(s.Name) {
+			return false, invalid("the style %q has an empty or invalid name", s.ID)
+		}
+		if s.BasedOn == s.ID {
+			return false, invalid("the style %q is based on itself", s.ID)
+		}
+		for _, ref := range []string{s.BasedOn, s.Next} {
+			if ref != "" && !known[ref] {
+				return false, invalid("the style %q refers to %q, which does not exist", s.ID, ref)
+			}
+		}
+	}
+	changed := false
+	for i, s := range in {
+		if same[i] {
+			continue
+		}
+		d := ss.byID[s.ID]
+		kind := s.Kind
+		if d != nil {
+			kind = d.kind
+		}
+		if kind == "" {
+			kind = "paragraph"
+		}
+		node := ss.writeStyle(d, kind, s, b)
+		if d == nil {
+			ss.root.Kids = append(ss.root.Kids, node)
+		}
+		changed = true
+	}
+	if changed {
+		// Names and links may have changed what is a heading: rebuild the indexes.
+		fresh := newStyleSet(ss.root)
+		fresh.dirty = true
+		*ss = *fresh
+	}
+	return changed, nil
+}
+
+// writeStyle builds or updates the w:style of a style.
+func (ss *styleSet) writeStyle(d *styleDef, kind string, s StyleInfo, b builder) *xnode {
+	var node *xnode
+	if d == nil {
+		node = b.el("style", "type", kind, "styleId", s.ID, "customStyle", "1")
+	} else {
+		node = d.node
+	}
+	var kids []ranked
+	modelled := map[string]bool{"name": true, "basedOn": true, "next": true, "qFormat": true, "pPr": kind == "paragraph", "rPr": true}
+	for _, k := range node.Kids {
+		if k.NS == nsW && modelled[k.Local] {
+			continue
+		}
+		kids = append(kids, ranked{styleRank.of(k), k})
+	}
+	add := func(x *xnode) { kids = append(kids, ranked{styleRank.of(x), x}) }
+	add(b.el("name", "val", s.Name))
+	if s.BasedOn != "" {
+		add(b.el("basedOn", "val", s.BasedOn))
+	}
+	if s.Next != "" {
+		add(b.el("next", "val", s.Next))
+	}
+	if s.QFormat {
+		add(b.el("qFormat"))
+	}
+	if kind == "paragraph" {
+		var rest []*xnode
+		if d != nil {
+			rest = parsePPr(d.node.child(nsW, "pPr")).styleRest()
+		}
+		pk, wrote := buildPPr(b, s.PPr)
+		for _, x := range rest {
+			if x.NS == nsW && wrote[x.Local] {
+				continue
+			}
+			pk = append(pk, ranked{pPrRank.of(x), x})
+		}
+		if len(pk) > 0 {
+			add(b.with(b.el("pPr"), orderedKids(pk)...))
+		}
+	}
+	var rest []*xnode
+	if d != nil {
+		_, rest = parseRPr(d.node.child(nsW, "rPr"))
+	}
+	rk, wrote := buildRPr(b, s.RPr)
+	for _, x := range rest {
+		if x.NS == nsW && wrote[x.Local] {
+			continue
+		}
+		rk = append(rk, ranked{rPrRank.of(x), x})
+	}
+	if len(rk) > 0 {
+		add(b.with(b.el("rPr"), orderedKids(rk)...))
+	}
+	node.Kids = orderedKids(kids)
+	return node
 }

@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"sort"
@@ -24,30 +25,38 @@ const (
 	NodeText        = "text"
 	NodeOpaqueIn    = "opaque_inline"
 	NodeOpaqueBlock = "opaque_block"
+	NodeField       = "field"
+	// NodeCommentAnchor is a comment anchored at a point (a collapsed range, or only a reference).
+	NodeCommentAnchor = "comment_anchor"
+	NodeFootnoteRef   = "footnote_ref"
+	NodeEndnoteRef    = "endnote_ref"
 )
 
 // Mark types.
 const (
-	MarkLink       = "link"
-	MarkInsertion  = "insertion"
-	MarkDeletion   = "deletion"
-	MarkBold       = "bold"
-	MarkItalic     = "italic"
-	MarkUnderline  = "underline"
-	MarkStrike     = "strike"
-	MarkSup        = "sup"
-	MarkSub        = "sub"
-	MarkColor      = "color"
-	MarkHighlight  = "highlight"
-	MarkFontSize   = "fontSize"
-	MarkFontFamily = "fontFamily"
-	MarkOpaque     = "opaque"
+	MarkLink         = "link"
+	MarkInsertion    = "insertion"
+	MarkDeletion     = "deletion"
+	MarkComment      = "comment"
+	MarkBold         = "bold"
+	MarkItalic       = "italic"
+	MarkUnderline    = "underline"
+	MarkStrike       = "strike"
+	MarkSup          = "sup"
+	MarkSub          = "sub"
+	MarkColor        = "color"
+	MarkHighlight    = "highlight"
+	MarkFontSize     = "fontSize"
+	MarkFontFamily   = "fontFamily"
+	MarkLang         = "lang"
+	MarkFormatChange = "formatChange"
+	MarkOpaque       = "opaque"
 )
 
 var markRank = map[string]int{
-	MarkLink: 0, MarkInsertion: 1, MarkDeletion: 2, MarkBold: 3, MarkItalic: 4, MarkUnderline: 5,
-	MarkStrike: 6, MarkSup: 7, MarkSub: 8, MarkColor: 9, MarkHighlight: 10, MarkFontSize: 11,
-	MarkFontFamily: 12, MarkOpaque: 13,
+	MarkLink: 0, MarkInsertion: 1, MarkDeletion: 2, MarkComment: 3, MarkBold: 4, MarkItalic: 5, MarkUnderline: 6,
+	MarkStrike: 7, MarkSup: 8, MarkSub: 9, MarkColor: 10, MarkHighlight: 11, MarkFontSize: 12,
+	MarkFontFamily: 13, MarkLang: 14, MarkFormatChange: 15, MarkOpaque: 16,
 }
 
 // Node is a ProseMirror node in its JSON form (Node.toJSON).
@@ -220,6 +229,25 @@ func cleanAttrs(a map[string]any) map[string]any {
 			if x == 1 && (k == "colspan" || k == "rowspan") {
 				delete(a, k)
 			}
+		case bool:
+			// A false flag is the default: the attribute is absent in what Open returns.
+			if !x && defaultFalse[k] {
+				delete(a, k)
+			}
+		case map[string]any:
+			if len(cleanAttrs(x)) == 0 {
+				delete(a, k)
+			}
+		case []any:
+			if len(x) == 0 {
+				delete(a, k)
+				continue
+			}
+			for _, e := range x {
+				if m, ok := e.(map[string]any); ok {
+					cleanAttrs(m)
+				}
+			}
 		}
 	}
 	if len(a) == 0 {
@@ -228,9 +256,94 @@ func cleanAttrs(a map[string]any) map[string]any {
 	return a
 }
 
+// defaultFalse are the boolean attributes whose false is the same as being absent.
+var defaultFalse = map[string]bool{
+	"keepNext": true, "keepLines": true, "pageBreakBefore": true, "anchored": true, "header": true,
+	"move": true,
+}
+
+// hasColwidth tells whether any table cell of the tree states a colwidth.
+func hasColwidth(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Type == NodeTableCell {
+		if _, ok := n.Attrs["colwidth"]; ok {
+			return true
+		}
+	}
+	for _, c := range n.Content {
+		if hasColwidth(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripColwidth(n *Node) {
+	if n.Type == NodeTableCell && n.Attrs != nil {
+		delete(n.Attrs, "colwidth")
+		n.Attrs = cleanAttrs(n.Attrs)
+	}
+	for _, c := range n.Content {
+		stripColwidth(c)
+	}
+}
+
+// sameWithoutColwidth tells whether the saved document is the baseline but for the column widths: a
+// frontend whose table cells do not carry colwidth cannot return them, and that is not an edit.
+func sameWithoutColwidth(doc *Node, canon []byte, baseline []byte) bool {
+	cw := !hasColwidth(doc) && bytes.Contains(baseline, []byte(`"colwidth"`))
+	// A frontend whose schema does not declare the "sect" attribute drops it: not an edit either.
+	sc := !hasSectAttr(doc) && bytes.Contains(baseline, []byte(`"sect":`))
+	if !cw && !sc {
+		return false
+	}
+	var base Node
+	if err := json.Unmarshal(baseline, &base); err != nil {
+		return false
+	}
+	if cw {
+		stripColwidth(&base)
+	}
+	if sc {
+		stripSectAttr(&base)
+	}
+	b, err := json.Marshal(&base)
+	return err == nil && bytes.Equal(b, canon)
+}
+
+func hasSectAttr(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.str("sect") != "" {
+		return true
+	}
+	for _, c := range n.Content {
+		if hasSectAttr(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripSectAttr(n *Node) {
+	if n.Attrs != nil {
+		if _, ok := n.Attrs["sect"]; ok {
+			delete(n.Attrs, "sect")
+			n.Attrs = cleanAttrs(n.Attrs)
+		}
+	}
+	for _, c := range n.Content {
+		stripSectAttr(c)
+	}
+}
+
 func isInlineType(t string) bool {
 	switch t {
-	case NodeText, NodeImage, NodeHardBreak, NodePageBreak, NodeTab, NodeOpaqueIn:
+	case NodeText, NodeImage, NodeHardBreak, NodePageBreak, NodeTab, NodeOpaqueIn, NodeField,
+		NodeCommentAnchor, NodeFootnoteRef, NodeEndnoteRef:
 		return true
 	}
 	return false

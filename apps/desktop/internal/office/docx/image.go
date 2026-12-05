@@ -35,6 +35,9 @@ func (w *writer) imageRel(rid string) (opc.Relationship, bool) {
 // image writes an image node: the original drawing with the new relationship, size and description
 // when the node came from the file, a new inline picture otherwise.
 func (w *writer) image(n *Node) (*xnode, error) {
+	if w.noImages {
+		return nil, unsupported("a picture in a header or footer")
+	}
 	rid := n.str("rId")
 	rel, ok := w.imageRel(rid)
 	if !ok || !strings.HasSuffix(rel.Type, "/image") || strings.EqualFold(rel.TargetMode, "External") {

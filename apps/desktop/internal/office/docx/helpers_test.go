@@ -191,6 +191,38 @@ func checkPackage(t testing.TB, data []byte) {
 	if err := p.Check(); err != nil {
 		t.Fatalf("the output package is inconsistent: %v", err)
 	}
+	checkRelationshipRefs(t, p)
+}
+
+// checkRelationshipRefs verifies that every r:* attribute (r:id, r:embed, r:link...) of every XML part
+// names a relationship of that part: a copied fragment that lost its relationships is a corrupt file.
+func checkRelationshipRefs(t testing.TB, p *opc.Package) {
+	t.Helper()
+	for _, name := range p.Names() {
+		if !strings.HasSuffix(name, ".xml") || strings.HasPrefix(name, "[") {
+			continue
+		}
+		b, err := p.ReadPart(name)
+		if err != nil {
+			continue
+		}
+		root, err := parseXML(b, maxDocXMLNode)
+		if err != nil {
+			continue // not XML the engine reads (a custom part)
+		}
+		rels, _ := p.Rels(name)
+		ids := map[string]bool{}
+		for _, r := range rels {
+			ids[r.ID] = true
+		}
+		root.walk(func(e *xnode) {
+			for _, a := range e.Attr {
+				if a.NS == nsR && a.Prefix != "xmlns" && !ids[a.Value] {
+					t.Errorf("part %s: %s:%s=%q has no relationship in %s", name, a.Prefix, a.Local, a.Value, opc.RelsName(name))
+				}
+			}
+		})
+	}
 }
 
 // walkNodes visits every node of a tree, the root included.
