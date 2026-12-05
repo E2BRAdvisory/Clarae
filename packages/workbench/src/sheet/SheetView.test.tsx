@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { api, linkInfo, type SheetModel, type VaultInfo } from '../app/api';
 import { initI18n } from '../i18n';
+import { installHotkeys } from '../test/hotkeys';
 import { installWailsMock, type WailsMock } from '../test/wails-mock';
 import { useSync } from '../state/sync';
 import { useAppStore } from '../state/store';
@@ -24,16 +25,13 @@ function fakeEngine(initial: Record<string, string> = {}, names = ['Sheet1']) {
     new Map([...sheets].map(([n, m]) => [n, new Map(m)]));
   const key = (r: number, c: number): string => `${r},${c}`;
   const info = (): SheetModel.SheetInfo[] =>
-    [...sheets].map(
-      ([name, m]) =>
-        ({
-          name,
-          rows: Math.max(0, ...[...m.keys()].map((k) => Number(k.split(',')[0]) + 1)),
-          cols: Math.max(0, ...[...m.keys()].map((k) => Number(k.split(',')[1]) + 1)),
-          frozenRows: 0,
-          frozenCols: 0,
-        }) as SheetModel.SheetInfo,
-    );
+    [...sheets].map(([name, m]) => ({
+      name,
+      rows: Math.max(0, ...[...m.keys()].map((k) => Number(k.split(',')[0]) + 1)),
+      cols: Math.max(0, ...[...m.keys()].map((k) => Number(k.split(',')[1]) + 1)),
+      frozenRows: 0,
+      frozenCols: 0,
+    }));
   const cellsIn = (sheet: string, w: { r1: number; c1: number; r2: number; c2: number }) => {
     const out: SheetModel.RenderCell[] = [];
     for (const [k, t] of sheets.get(sheet) ?? []) {
@@ -43,17 +41,16 @@ function fakeEngine(initial: Record<string, string> = {}, names = ['Sheet1']) {
     }
     return out;
   };
-  const patch = (win: SheetModel.Window | null, reload: boolean): SheetModel.Patch =>
-    ({
-      cells: win ? cellsIn(win.sheet, win) : [],
-      reload,
-      sheets: info(),
-      recalculated: 0,
-      micros: 1,
-      canUndo: undo.length > 0,
-      canRedo: redo.length > 0,
-      dirty: true,
-    }) as SheetModel.Patch;
+  const patch = (win: SheetModel.Window | null, reload: boolean): SheetModel.Patch => ({
+    cells: win ? cellsIn(win.sheet, win) : [],
+    reload,
+    sheets: info(),
+    recalculated: 0,
+    micros: 1,
+    canUndo: undo.length > 0,
+    canRedo: redo.length > 0,
+    dirty: true,
+  });
   const spies = {
     open: vi.spyOn(api.sheet, 'open').mockImplementation((data, name) => {
       calls.push({ fn: 'open', args: [data, name] });
@@ -186,15 +183,19 @@ const at = (r: number, c: number) => ({
   clientY: HEADER_H + r * 20 + 5,
 });
 
+let offKeys = (): void => undefined;
 beforeEach(async () => {
   initI18n('en');
   mock = installWailsMock();
   useSync.setState({ info: {} });
   vault = await api.vault.open('/vaults/Sheets');
   useAppStore.getState().setVault(vault);
+  offKeys = installHotkeys();
+  useAppStore.getState().openNote('Budget.xlsx');
 });
 afterEach(async () => {
   cleanup();
+  offKeys();
   // The session is closed after the pending save: let that finish before the spies go away.
   await new Promise((r) => setTimeout(r, 20));
   vi.restoreAllMocks();
@@ -385,9 +386,12 @@ describe('SheetView', () => {
     fireEvent.keyDown(grid, { key: 'y', ctrlKey: true });
     await waitFor(() => expect(eng.calls.some((c) => c.fn === 'redo')).toBe(true));
     await waitFor(() => expect(eng.sheets.get('Sheet1')?.has('0,0')).toBe(false));
-    fireEvent.keyDown(grid, { key: 'z', metaKey: true });
+    // the commands are enabled by what the engine said last (canUndo, canRedo)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled());
+    fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
     await waitFor(() => expect(eng.calls.filter((c) => c.fn === 'undo')).toHaveLength(2));
-    fireEvent.keyDown(grid, { key: 'Z', metaKey: true, shiftKey: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Redo' })).toBeEnabled());
+    fireEvent.keyDown(grid, { key: 'Z', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(eng.calls.filter((c) => c.fn === 'redo')).toHaveLength(2));
     // every step marks the document for saving
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();

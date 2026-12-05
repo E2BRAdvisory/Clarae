@@ -3,14 +3,18 @@
 // of the interface come from the theme tokens (read once per frame with getComputedStyle); colours of
 // the document (fills, fonts, borders) are the file's own.
 import type { SheetModel } from '../app/api';
+import { drawCfIcon } from './cfIcons';
+import { sparkShapes, type SparkPaint } from './sparkline';
 import {
   HEADER_H,
   HEADER_W,
+  FILTER_BTN,
   MAX_COL,
   MAX_ROW,
   cellKey,
   colName,
   cssColor,
+  filterButtons,
   numFmtColor,
   readableOn,
   type Axis,
@@ -69,6 +73,10 @@ export interface PaintInput {
   marching?: Rect | null;
   /** The rectangle the fill handle is being dragged over. */
   fillPreview?: Rect | null;
+  /** The cells circled as invalid data ("circle invalid data"). */
+  circles?: readonly { r: number; c: number }[];
+  /** The sparklines of the sheet, drawn in their cells (ADR-0081). */
+  sparklines?: ReadonlyMap<number, SparkPaint>;
 }
 
 /** What one axis shows in one of its two parts (frozen, scrolling). */
@@ -214,6 +222,26 @@ export function screenRect(
   return { x, y, w: cs.pos(c2) + cs.size(c2) - x, h: rs.pos(r2) + rs.size(r2) - y };
 }
 
+/**
+ * The screen box of the drop-down button of a filter column: at the right edge of the cell of the
+ * header row, inside it. Null when the cell is not on screen or too narrow to hold it.
+ */
+export function filterButtonBox(
+  rowParts: Span[],
+  colParts: Span[],
+  row: number,
+  col: number,
+): { x: number; y: number; w: number; h: number } | null {
+  const rs = rowParts.find((s) => s.first <= s.last && row >= s.first && row <= s.last);
+  const cs = colParts.find((s) => s.first <= s.last && col >= s.first && col <= s.last);
+  if (!rs || !cs) return null;
+  const h = rs.size(row);
+  const w = cs.size(col);
+  if (h === 0 || w < FILTER_BTN + 2) return null;
+  const side = Math.min(FILTER_BTN, h - 2);
+  return { x: cs.pos(col) + w - side - 1, y: rs.pos(row) + h - side - 1, w: side, h: side };
+}
+
 const BORDER_W: Record<string, number> = {
   hair: 1,
   thin: 1,
@@ -234,6 +262,8 @@ const DASH: Record<string, number[]> = {
 class Painter {
   private font = '';
   private widths = new Map<string, number>();
+  /** Columns that hold a bar growing to the left: their bars start at the middle of the cell. */
+  private negativeBars = new Set<number>();
   constructor(
     private readonly ctx: CanvasRenderingContext2D,
     private readonly p: PaintInput,
@@ -268,8 +298,12 @@ class Painter {
     ctx.scale(p.dpr, p.dpr);
     ctx.fillStyle = p.theme.bg;
     ctx.fillRect(0, 0, p.width, p.height);
+    this.negativeBars.clear();
+    for (const cell of p.cells.values())
+      if (cell.cf?.dataBar?.negative) this.negativeBars.add(cell.c);
     const { rows: rowParts, cols: colParts } = partsOf(p);
     for (const rs of rowParts) for (const cs of colParts) this.region(rs, cs);
+    this.filter(rowParts, colParts);
     this.overlay(rowParts, colParts);
     this.headers(rowParts, colParts);
     ctx.restore();
@@ -341,11 +375,13 @@ class Painter {
       }
     };
     each((_r, _c, x, y, wd, ht, cell) => {
-      const fill = cssColor(this.styleOf(cell)?.fill);
+      // conditional formatting paints over the fill of the cell's own format
+      const fill = cssColor(cell.cf?.fill) ?? cssColor(this.styleOf(cell)?.fill);
       if (fill) {
         ctx.fillStyle = fill;
         ctx.fillRect(x, y, wd, ht);
       }
+      if (cell.cf?.dataBar) this.dataBar(cell.cf.dataBar, cell.c, x, y, wd, ht);
     });
     each((_r, _c, x, y, wd, ht, cell) => this.borders(this.styleOf(cell), x, y, wd, ht));
     // Left-aligned text spills over the empty cells to its right, as in every spreadsheet.
@@ -360,8 +396,104 @@ class Painter {
         return extra;
       };
       this.text(cell, this.styleOf(cell), x, y, wd, ht, spill);
+      if (cell.cf?.icon) this.icon(cell.cf.icon, x, y, ht);
+      if (cell.note) this.noteMark(x, y, wd);
     });
+    this.sparklines(rs, cs, inMerge);
     ctx.restore();
+  }
+
+  /** The sparklines of the cells in view, over the text of their cell. */
+  private sparklines(rs: Span, cs: Span, inMerge: ReadonlySet<number>): void {
+    const list = this.p.sparklines;
+    if (!list || list.size === 0) return;
+    const { ctx } = this;
+    for (let r = rs.first; r <= rs.last; r++) {
+      const ht = rs.size(r);
+      if (ht === 0) continue;
+      for (let c = cs.first; c <= cs.last; c++) {
+        const sp = list.get(cellKey(r, c));
+        if (!sp || inMerge.has(cellKey(r, c))) continue;
+        const wd = cs.size(c);
+        if (wd === 0) continue;
+        const x = cs.pos(c);
+        const y = rs.pos(r);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, wd, ht);
+        ctx.clip();
+        for (const s of sparkShapes(sp.group, sp.item, x, y, wd, ht, sp.shared)) {
+          if (s.t === 'line') {
+            ctx.strokeStyle = s.color;
+            ctx.lineWidth = s.width;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            s.pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+            ctx.stroke();
+          } else if (s.t === 'rect') {
+            ctx.fillStyle = s.color;
+            ctx.fillRect(s.x, s.y, s.w, s.h);
+          } else if (s.t === 'dot') {
+            ctx.fillStyle = s.color;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.strokeStyle = s.color;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x + 2, s.y);
+            ctx.lineTo(x + wd - 2, s.y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  /** The bar of a data bar rule: from the left, or from the middle when the column has negative bars. */
+  private dataBar(
+    bar: SheetModel.DataBarCF,
+    col: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const color = cssColor(bar.color);
+    if (!color || bar.pct <= 0) return;
+    const { ctx } = this;
+    const pad = 2;
+    const share = Math.min(100, bar.pct) / 100;
+    ctx.save();
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = color;
+    if (this.negativeBars.has(col)) {
+      const axis = x + w / 2;
+      const len = share * (w / 2 - pad);
+      ctx.fillRect(bar.negative ? axis - len : axis, y + pad, len, h - 2 * pad);
+    } else ctx.fillRect(x + pad, y + pad, share * (w - 2 * pad), h - 2 * pad);
+    ctx.restore();
+  }
+
+  /** The icon of an icon set rule, at the left of the cell. */
+  private icon(icon: SheetModel.IconCF, x: number, y: number, h: number): void {
+    const size = Math.min(h - 4, Math.round(16 * this.p.geo.zoom));
+    if (size < 4) return;
+    drawCfIcon(this.ctx, icon.set, icon.index, x + 3, y + (h - size) / 2, size);
+  }
+
+  /** The red corner of a cell that has a note or a threaded comment. */
+  private noteMark(x: number, y: number, w: number): void {
+    const { ctx, p } = this;
+    ctx.fillStyle = p.theme.danger;
+    ctx.beginPath();
+    ctx.moveTo(x + w - 7, y + 1);
+    ctx.lineTo(x + w - 1, y + 1);
+    ctx.lineTo(x + w - 1, y + 7);
+    ctx.closePath();
+    ctx.fill();
   }
 
   private borders(
@@ -417,22 +549,30 @@ class Painter {
       ctx.fill();
     }
     if (!cell.t) return;
-    const px = Math.round(((st?.fontSize || 11) * 96) / 72);
+    const zoom = p.geo.zoom;
+    const px = Math.max(4, Math.round(((st?.fontSize || 11) * 96 * zoom) / 72));
     const family = st?.fontName
       ? `"${st.fontName.replace(/"/g, '')}", ${p.theme.font}`
       : p.theme.font;
-    const font = `${st?.italic ? 'italic ' : ''}${st?.bold ? 'bold ' : ''}${px}px ${family}`;
+    const cf = cell.cf;
+    const italic = st?.italic || cf?.italic;
+    const bold = st?.bold || cf?.bold;
+    const font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${px}px ${family}`;
     this.setFont(font);
-    const fill = cssColor(st?.fill);
+    const fill = cssColor(cf?.fill) ?? cssColor(st?.fill);
     ctx.fillStyle =
       numFmtColor(cell.col) ??
+      cssColor(cf?.fontColor) ??
       cssColor(st?.fontColor) ??
       (cell.k === 'e' ? p.theme.danger : fill ? readableOn(fill) : p.theme.text);
     const kindAlign =
       cell.k === 'n' ? 'right' : cell.k === 'b' || cell.k === 'e' ? 'center' : 'left';
     const h0 = st?.hAlign;
     const align = h0 === 'left' || h0 === 'right' || h0 === 'center' ? h0 : kindAlign;
-    const pad = 4 + (align === 'left' ? (st?.indent ?? 0) * 8 : 0);
+    // an icon sits at the left of the cell: the text starts after it
+    const iconRoom = cf?.icon ? Math.min(h - 4, Math.round(16 * zoom)) + 3 : 0;
+    const pad =
+      4 + (align === 'left' ? (st?.indent ?? 0) * 8 * zoom : 0) + (align === 'left' ? iconRoom : 0);
     const lineH = Math.round(px * 1.25);
     const textW = this.measure(font, cell.t);
     const clipW = !st?.wrap && align === 'left' && textW + pad > w ? w + spill(textW + pad) : w;
@@ -451,8 +591,8 @@ class Painter {
         align === 'right' ? x + w - pad - lw : align === 'center' ? x + (w - lw) / 2 : x + pad;
       const baseline = top + i * lineH + px;
       ctx.fillText(ln, lx, baseline);
-      if (st?.underline) ctx.fillRect(lx, baseline + 2, lw, 1);
-      if (st?.strike) ctx.fillRect(lx, baseline - px / 3, lw, 1);
+      if (st?.underline || cf?.underline) ctx.fillRect(lx, baseline + 2, lw, 1);
+      if (st?.strike || cf?.strike) ctx.fillRect(lx, baseline - px / 3, lw, 1);
     });
     ctx.restore();
   }
@@ -471,6 +611,45 @@ class Painter {
       out.push(cur);
     }
     return out;
+  }
+
+  /** The drop-down buttons of the auto filter, over the header row of its range. */
+  private filter(rowParts: Span[], colParts: Span[]): void {
+    const { ctx, p } = this;
+    const fb = filterButtons(p.geo.filter);
+    if (!fb) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(HEADER_W, HEADER_H, p.width - HEADER_W, p.height - HEADER_H);
+    ctx.clip();
+    for (const b of fb.cols) {
+      const box = filterButtonBox(rowParts, colParts, fb.row, b.col);
+      if (!box) continue;
+      const { x, y, w: side } = box;
+      ctx.fillStyle = p.theme.bg;
+      ctx.fillRect(x, y, side, side);
+      ctx.strokeStyle = b.active ? p.theme.accent : p.theme.grid;
+      ctx.lineWidth = b.active ? 2 : 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, side - 1, side - 1);
+      // a triangle pointing down, or a funnel when the column filters something
+      ctx.fillStyle = b.active ? p.theme.accent : p.theme.muted;
+      ctx.beginPath();
+      if (b.active) {
+        ctx.moveTo(x + 3, y + 4);
+        ctx.lineTo(x + side - 3, y + 4);
+        ctx.lineTo(x + side / 2 + 1, y + side / 2 + 1);
+        ctx.lineTo(x + side / 2 + 1, y + side - 3);
+        ctx.lineTo(x + side / 2 - 1, y + side - 4);
+        ctx.lineTo(x + side / 2 - 1, y + side / 2 + 1);
+      } else {
+        ctx.moveTo(x + 4, y + side / 2 - 2);
+        ctx.lineTo(x + side - 4, y + side / 2 - 2);
+        ctx.lineTo(x + side / 2, y + side / 2 + 3);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private rectOnScreen(a: Rect, rowParts: Span[], colParts: Span[]) {
@@ -512,6 +691,19 @@ class Painter {
         ctx.fillStyle = p.theme.accent;
         ctx.fillRect(box.x + box.w - 4, box.y + box.h - 4, 7, 7);
       }
+    }
+    for (const cell of p.circles ?? []) {
+      const b = this.rectOnScreen(
+        { r1: cell.r, c1: cell.c, r2: cell.r, c2: cell.c },
+        rowParts,
+        colParts,
+      );
+      if (!b) continue;
+      ctx.strokeStyle = p.theme.danger;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2 - 1, b.h / 2 - 1, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
     for (const rect of [p.marching, p.fillPreview]) {
       if (!rect) continue;
@@ -566,6 +758,19 @@ class Painter {
           ctx.fillStyle = p.theme.muted;
           if (vertical) ctx.fillText(String(i + 1), HEADER_W / 2, pos + size / 2);
           else ctx.fillText(colName(i), pos + size / 2, HEADER_H / 2);
+          // A double line marks where lines are hidden, at the edge that touches them.
+          const hid = vertical ? p.geo.hiddenRows : p.geo.hiddenCols;
+          if (hid.size > 0) {
+            ctx.fillStyle = p.theme.accent;
+            if (hid.has(i - 1)) {
+              if (vertical) ctx.fillRect(0, pos, HEADER_W, 3);
+              else ctx.fillRect(pos, 0, 3, HEADER_H);
+            }
+            if (hid.has(i + 1)) {
+              if (vertical) ctx.fillRect(0, pos + size - 3, HEADER_W, 3);
+              else ctx.fillRect(pos + size - 3, 0, 3, HEADER_H);
+            }
+          }
         }
         ctx.restore();
       }

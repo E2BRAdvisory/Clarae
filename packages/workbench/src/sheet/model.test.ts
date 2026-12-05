@@ -2,20 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   Axis,
   HEADER_H,
+  HEADER_W,
   MAX_COL,
   MAX_ROW,
   Merges,
   colName,
+  clampZoom,
   colPx,
   cssColor,
+  filterButtons,
   geometryOf,
   growToMerges,
   indexAtScreen,
   jumpEdge,
+  parseRange,
   parseRef,
+  pxToChars,
+  pxToPoints,
   rangeRef,
   readableOn,
   refOf,
+  resizeEdgeAt,
   rowPx,
   selRect,
   single,
@@ -259,5 +266,117 @@ describe('viewport', () => {
     const b = screenRect(rows, cols, { r1: 0, c1: 1, r2: MAX_ROW, c2: 1 }, base.extent);
     expect(b?.h).toBe(1000 * 20);
     expect(b?.w).toBe(64);
+  });
+});
+
+describe('zoom', () => {
+  const layout = {
+    defaultColWidth: 8.43,
+    defaultRowHeight: 15,
+    frozenRows: 0,
+    frozenCols: 0,
+    cols: [{ i: 1, size: 20 }],
+    rows: [{ i: 2, size: 30, hidden: true }],
+  };
+
+  it('multiplies every size of the grid, the hidden ones staying nothing', () => {
+    const one = geometryOf(layout);
+    const half = geometryOf(layout, 0.5);
+    expect(half.zoom).toBe(0.5);
+    expect(half.cols.size(0)).toBe(Math.round(one.cols.size(0) / 2));
+    expect(half.cols.size(1)).toBe(Math.round(colPx(20) / 2));
+    expect(half.rows.size(0)).toBe(Math.round(one.rows.size(0) / 2));
+    expect(half.rows.size(2)).toBe(0);
+    expect(half.hiddenRows.has(2)).toBe(true);
+  });
+
+  it('keeps the zoom inside its limits', () => {
+    expect(clampZoom(0.1)).toBe(0.5);
+    expect(clampZoom(7)).toBe(2);
+    expect(clampZoom(1.234)).toBe(1.23);
+    expect(geometryOf(null, 9).zoom).toBe(2);
+  });
+
+  it('turns a size in px back into the engine unit at any zoom', () => {
+    expect(pxToChars(colPx(12), 1)).toBeCloseTo(12, 0);
+    expect(pxToChars(colPx(12) * 2, 2)).toBeCloseTo(12, 0);
+    expect(pxToChars(1, 1)).toBe(0.5); // never nothing: that would reset the width
+    expect(pxToPoints(rowPx(30), 1)).toBeCloseTo(30, 0);
+    expect(pxToPoints(rowPx(30) / 2, 0.5)).toBeCloseTo(30, 0);
+    expect(pxToPoints(0, 1)).toBe(1);
+  });
+});
+
+describe('resizeEdgeAt', () => {
+  const g = geometryOf({
+    defaultColWidth: 8.43,
+    defaultRowHeight: 15,
+    frozenRows: 0,
+    frozenCols: 0,
+    cols: [{ i: 1, size: 0, hidden: true }],
+    rows: [],
+  });
+  const none = { left: 0, top: 0 };
+  const w = g.cols.size(0);
+
+  it('finds the edge of a column header, within a few pixels', () => {
+    expect(resizeEdgeAt(g, none, HEADER_W + w, 5)).toEqual({ axis: 'col', index: 0 });
+    expect(resizeEdgeAt(g, none, HEADER_W + w + 3, 5)).toEqual({ axis: 'col', index: 0 });
+    expect(resizeEdgeAt(g, none, HEADER_W + w + 12, 5)).toBeNull();
+    expect(resizeEdgeAt(g, none, HEADER_W + 20, 5)).toBeNull();
+  });
+
+  it('finds the edge of a row header, and none inside the cells', () => {
+    expect(resizeEdgeAt(g, none, 5, HEADER_H + g.rows.size(0))).toEqual({ axis: 'row', index: 0 });
+    expect(resizeEdgeAt(g, none, HEADER_W + w, HEADER_H + 30)).toBeNull();
+  });
+
+  it('follows the scroll', () => {
+    const scrolled = { left: 30, top: 0 };
+    expect(resizeEdgeAt(g, scrolled, HEADER_W + w - 30, 5)).toEqual({ axis: 'col', index: 0 });
+    expect(resizeEdgeAt(g, scrolled, HEADER_W + w, 5)).toBeNull();
+  });
+
+  it('takes a hidden column for no edge of its own, but the visible one before it', () => {
+    // column B (index 1) is hidden: the edge at the end of A is also where C begins
+    const e = resizeEdgeAt(g, none, HEADER_W + w, 5);
+    expect(e?.index).toBe(0);
+  });
+});
+
+describe('filterButtons', () => {
+  it('lists the columns of the range, without the ones whose button is hidden', () => {
+    const f = {
+      range: { r1: 2, c1: 1, r2: 9, c2: 3 },
+      columns: [
+        { col: 2, hiddenButton: true },
+        { col: 3, active: true },
+        { col: 1, unsupported: true },
+      ],
+    } as never;
+    expect(filterButtons(f)).toEqual({
+      row: 2,
+      cols: [
+        { col: 1, active: false, unsupported: true },
+        { col: 3, active: true, unsupported: false },
+      ],
+    });
+    expect(filterButtons(null)).toBeNull();
+  });
+});
+
+describe('parseRange', () => {
+  it('reads a cell, a range, whole columns and whole rows, with or without $', () => {
+    expect(parseRange('B3')).toEqual({ r1: 2, c1: 1, r2: 2, c2: 1 });
+    expect(parseRange(' $A$1:$C$9 ')).toEqual({ r1: 0, c1: 0, r2: 8, c2: 2 });
+    expect(parseRange('c9:a1')).toEqual({ r1: 0, c1: 0, r2: 8, c2: 2 });
+    expect(parseRange('B:D')).toEqual({ r1: 0, c1: 1, r2: MAX_ROW, c2: 3 });
+    expect(parseRange('2:5')).toEqual({ r1: 1, c1: 0, r2: 4, c2: MAX_COL });
+  });
+
+  it('refuses what is not one, or is out of the grid', () => {
+    for (const bad of ['', 'Tax', 'A', 'A1:', 'A0', 'XFE1', '0:3', '1:9999999', 'A1:B']) {
+      expect(parseRange(bad), bad).toBeNull();
+    }
   });
 });

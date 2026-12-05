@@ -5,6 +5,7 @@ import i18next from 'i18next';
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,47 +17,100 @@ import {
 import { useTranslation } from 'react-i18next';
 import { api } from '../app/api';
 import type { OfficeModel, SheetModel } from '../app/api';
-import { downloadVaultFile, openExternally } from '../app/openFile';
 import { displayName, displayPath } from '../embeds/media';
+import { registerOffice } from '../office/controller';
+import type { OfficeFind } from '../office/types';
+import { DocumentBanners } from '../office/ui/DocumentBanners';
+import { FindBar } from '../office/ui/FindBar';
+import { OfficeToolbar, ToolButton } from '../office/ui/OfficeToolbar';
 import { registerExporter } from '../office/exporters';
+import { useEngineSession } from '../office/useEngineSession';
 import { useBinaryDocument, type Serializer } from '../editor/useBinaryDocument';
-import { useCan } from '../platform';
 import { infoOf, useSync } from '../state/sync';
 import { Icon } from '../shell/icons';
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu';
 import { dialog } from '../ui/dialogs';
 import { decodeBase64, encodeBase64 } from '../util/base64';
 import { errorMessage } from '../util/errors';
-import { CellCache, registerDraft, settleSession, trackOp } from './cache';
+import { makeSheetActions, type ActionsApi, type SheetActions } from './actions';
+import {
+  CellCache,
+  hasOpsInFlight,
+  opsSettled,
+  registerDraft,
+  settleSession,
+  trackOp,
+} from './cache';
+import { registerSheet } from './controller';
+import { criterionFromConds, filterOp, removeDuplicatesOp, sortOp, type Cond } from './data';
 import { sheetExporter } from './exporter';
+import { createSheetFind } from './find';
+import { FilterMenu } from './FilterMenu';
+import { FormatBar } from './FormatBar';
+import { offeredNames } from './names';
+import { useSheetExtras } from './SheetExtras';
+import { explainEngineError, useSheetObjects } from './SheetObjects';
+import { borderOps, formatState, setStyleOp, type StylePatch } from './format';
+import { FORMULA_HELP_ID, FormulaHelp } from './FormulaHelp';
+import { functionIndex, loadFunctions } from './functions';
+import { gridKeyCommand } from './gridKeys';
+import { verdictOf, type Verdict } from './validation';
 import {
   cellKey,
   HEADER_H,
   HEADER_W,
   MAX_COL,
   MAX_ROW,
+  ZOOM_MAX,
+  ZOOM_MIN,
+  ZOOM_STEP,
+  clampZoom,
+  colName,
   contains,
+  cssColor,
+  filterButtons,
   geometryOf,
   growToMerges,
   indexAtScreen,
   jumpEdge,
-  parseRef,
+  pxToChars,
+  pxToPoints,
   rangeRef,
   refOf,
+  resizeEdgeAt,
   selRect,
   single,
   step,
   tsvOf,
   tsvSize,
   type Geometry,
+  type LayoutData,
   type Rect,
   type Sel,
 } from './model';
-import { paintGrid, partsOf, readTheme, scrollSpans, screenRect, visibleQuads } from './paint';
+import {
+  filterButtonBox,
+  paintGrid,
+  partsOf,
+  readTheme,
+  scrollSpans,
+  screenRect,
+  visibleQuads,
+} from './paint';
+import {
+  ConditionsDialog,
+  DuplicatesDialog,
+  FormatCellsDialog,
+  FunctionDialog,
+  SortDialog,
+  type SortChoice,
+} from './SheetDialogs';
+import { callAt, namePrefixAt, type FuncInfo } from './signature';
+import type { SparkPaint } from './sparkline';
 import './sheet.css';
 
 type Op = SheetModel.Op;
-const mkOp = (o: Partial<Op> & { op: string }): Op => o as Op;
+const mkOp = (o: Partial<Op> & { op: string }): Op => o;
 
 const NO_WINDOW = null as unknown as SheetModel.Window;
 
@@ -88,70 +142,45 @@ export function SheetView({ vaultId, path }: { vaultId: string; path: string }) 
   useLayoutEffect(() => {
     docRef.current = doc;
   });
-  const desktop = useCan('openWithSystemApp');
   const vaultReadOnly = useSync((s) => infoOf(s, vaultId).readOnly);
-  // What was opened is tied to the version of the bytes it came from, so a reload shows "loading"
-  // without resetting state inside the effect.
-  const [opened0, setOpened0] = useState<{ version: number; session: Session } | null>(null);
-  const [failed, setFailed] = useState<{ version: number; error: string } | null>(null);
   const fileName = displayName(path);
-  // Set first on unmount (cleanups run in declaration order), so the session cleanup can tell a close
-  // from a reload.
-  const unmounting = useRef(false);
-  useEffect(() => {
-    unmounting.current = false;
-    return () => {
-      unmounting.current = true;
-    };
-  }, []);
 
   // A session per version of the bytes: a reload from disk opens the new file; the old session is
   // closed once the pending save has read it (the serializer of useBinaryDocument needs it open).
   const { status, version } = doc;
-  useEffect(() => {
-    if (status !== 'ready') return;
-    let cancelled = false;
-    let sid = '';
-    void (async () => {
-      try {
-        const o = await api.sheet.open(
-          encodeBase64(docRef.current.data),
-          path.split('/').pop() ?? path,
-        );
-        sid = o.sessionId;
-        if (cancelled) {
-          if (sid) void api.sheet.close(sid).catch(() => undefined);
-          return;
-        }
-        if (sid) await api.sheet.setLocale(sid, lang());
-        if (cancelled) return;
-        setOpened0({ version, session: { sid, opened: o } });
-      } catch (e) {
-        if (!cancelled) setFailed({ version, error: errorMessage(e) });
-      }
-    })();
-    return () => {
-      cancelled = true;
-      const id = sid;
-      if (!id) return;
-      void (async () => {
-        // On a close the draft and the commands in flight are finished and saved first; on a reload
-        // from disk the user chose to drop them.
-        const worked = await settleSession(id, unmounting.current);
+  const engine = useEngineSession<Session>({
+    ready: status === 'ready',
+    version,
+    key: path,
+    open: async () => {
+      const o = await api.sheet.open(
+        encodeBase64(docRef.current.data),
+        path.split('/').pop() ?? path,
+      );
+      const sid = o.sessionId;
+      if (sid) {
         try {
-          if (unmounting.current) {
-            // A save that ran while a command was still in flight did not hold it: save again.
-            if (worked)
-              docRef.current.markDirty(async () => decodeBase64(await api.sheet.serialize(id)));
-            await docRef.current.finish();
-          } else await docRef.current.current();
-        } catch {
-          // a failed save is reported by the document itself
+          await api.sheet.setLocale(sid, lang());
+        } catch (e) {
+          void api.sheet.close(sid).catch(() => undefined);
+          throw e;
         }
-        void api.sheet.close(id).catch(() => undefined);
-      })();
-    };
-  }, [status, version, path]);
+      }
+      return { id: sid, value: { sid, opened: o } };
+    },
+    beforeClose: async (id, unmounting) => {
+      // On a close the draft and the commands in flight are finished and saved first; on a reload
+      // from disk the user chose to drop them.
+      const worked = await settleSession(id, unmounting);
+      if (unmounting) {
+        // A save that ran while a command was still in flight did not hold it: save again.
+        if (worked)
+          docRef.current.markDirty(async () => decodeBase64(await api.sheet.serialize(id)));
+        await docRef.current.finish();
+      } else await docRef.current.current();
+    },
+    close: (id) => api.sheet.close(id).catch(() => undefined),
+  });
 
   const keepBoth = async (): Promise<void> => {
     try {
@@ -163,19 +192,13 @@ export function SheetView({ vaultId, path }: { vaultId: string; path: string }) 
     }
   };
 
-  const session = opened0?.version === version ? opened0.session : null;
-  const openError = failed?.version === version ? failed.error : '';
+  const session = engine.fresh ? engine.value : null;
+  const openError = engine.error;
   const saveLabel = t(`office.save.${doc.save}`);
   const opened = session?.opened;
   const unsupported = opened?.reason?.startsWith('unsupported-format') === true && !session?.sid;
   const readOnly = (opened?.readOnly ?? false) || vaultReadOnly;
   const reason = opened?.reason?.replace(/^unsupported-format:\s*/, '') ?? '';
-  const openOutside = (
-    <button onClick={() => void (desktop ? openExternally(path) : downloadVaultFile(path))}>
-      {desktop ? t('openFile.openWithApp') : t('openFile.download')}
-    </button>
-  );
-
   return (
     <div className="note-view sheet-view" data-testid="sheet-view">
       <div className="note-header">
@@ -186,37 +209,44 @@ export function SheetView({ vaultId, path }: { vaultId: string; path: string }) 
           {doc.save === 'conflict' ? '' : saveLabel}
         </span>
       </div>
-      {doc.save === 'conflict' && (
-        <div className="banner" role="alert">
-          <span>{t('editor.conflict')}</span>
-          <button onClick={() => void doc.reload()}>{t('editor.reload')}</button>
-          <button onClick={() => void doc.overwrite()}>{t('editor.overwrite')}</button>
-          <button onClick={() => void keepBoth()}>{t('editor.keepBoth')}</button>
-        </div>
-      )}
-      {(doc.status === 'error' || openError) && (
-        <div className="banner sheet-error" role="alert">
-          {doc.status === 'error' ? doc.error : t('office.sheet.openFailed', { error: openError })}
-        </div>
-      )}
-      {unsupported && (
-        <div className="banner" role="status">
-          <span>{t('office.sheet.unsupported', { reason })}</span>
-          {openOutside}
-        </div>
-      )}
-      {session?.sid && opened?.readOnly && (
-        <div className="banner" role="status">
-          <span>{t('office.sheet.readOnlyFile', { reason: opened.reason ?? '' })}</span>
-          {openOutside}
-        </div>
-      )}
-      {session?.sid && !opened?.readOnly && vaultReadOnly && (
-        <div className="banner" role="status">
-          <span>{t('office.sheet.readOnlyVault')}</span>
-          {openOutside}
-        </div>
-      )}
+      <DocumentBanners
+        path={path}
+        banners={[
+          doc.save === 'conflict' && {
+            kind: 'conflict',
+            text: t('editor.conflict'),
+            onReload: () => void doc.reload(),
+            onOverwrite: () => void doc.overwrite(),
+            onKeepBoth: () => void keepBoth(),
+          },
+          (doc.status === 'error' || openError) && {
+            kind: 'error',
+            className: 'sheet-error',
+            text:
+              doc.status === 'error'
+                ? doc.error
+                : t('office.sheet.openFailed', { error: openError }),
+          },
+          unsupported && {
+            kind: 'status',
+            text: t('office.sheet.unsupported', { reason }),
+            openOutside: true,
+          },
+          !!session?.sid &&
+            !!opened?.readOnly && {
+              kind: 'status',
+              text: t('office.sheet.readOnlyFile', { reason: opened.reason ?? '' }),
+              openOutside: true,
+            },
+          !!session?.sid &&
+            !opened?.readOnly &&
+            vaultReadOnly && {
+              kind: 'status',
+              text: t('office.sheet.readOnlyVault'),
+              openOutside: true,
+            },
+        ]}
+      />
       {doc.status === 'loading' || (doc.status === 'ready' && !session && !openError) ? (
         <p className="muted sheet-loading">{t('office.loading')}</p>
       ) : null}
@@ -242,6 +272,13 @@ interface Edit {
   value: string;
   initial: string;
 }
+
+type Dlg =
+  | { kind: 'format' }
+  | { kind: 'sort'; range: Rect; hasHeader: boolean }
+  | { kind: 'duplicates'; range: Rect; hasHeader: boolean }
+  | { kind: 'function' }
+  | { kind: 'conditions'; col: number };
 
 interface Clip {
   /** The text on the system clipboard, to recognise our own copy at paste time. */
@@ -278,6 +315,7 @@ function SheetGrid({
 }: GridProps) {
   const { t, i18n } = useTranslation();
   const gridRef = useRef<HTMLDivElement>(null);
+  const namesListId = useId();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const firstSheet = (initialSheets.find((s) => !s.hidden) ?? initialSheets[0])?.name ?? '';
   const cache = useMemo(() => new CellCache(sid, firstSheet), [sid, firstSheet]);
@@ -292,6 +330,11 @@ function SheetGrid({
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const [detail, setDetail] = useState<SheetModel.CellDetail | null>(null);
   const [rev, setRev] = useState(0);
+  const [, setLoaded] = useState(0);
+  const loadedRef = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    loadedRef.current = () => setLoaded((n) => n + 1);
+  }, []);
   const [grow, setGrow] = useState({ rows: 0, cols: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
   // Scroll position as the render needs it (the edit box follows the cell); the painter reads the ref.
@@ -300,6 +343,29 @@ function SheetGrid({
   const [marching, setMarching] = useState<Rect | null>(null);
   const [fillPreview, setFillPreview] = useState<Rect | null>(null);
   const [refDraft, setRefDraft] = useState<string | null>(null);
+  const [zoom, setZoomState] = useState(1);
+  const [showFormulas, setShowFormulas] = useState(false);
+  const [dialogState, setDialogState] = useState<Dlg | null>(null);
+  const [filterMenu, setFilterMenu] = useState<{ col: number; x: number; y: number } | null>(null);
+  const [findOpen, setFindOpen] = useState<{ replace: boolean; n: number } | null>(null);
+  const [caret, setCaret] = useState(0);
+  const [functions, setFunctions] = useState<{
+    list: FuncInfo[];
+    index: ReadonlyMap<string, FuncInfo>;
+  } | null>(null);
+  const [functionsError, setFunctionsError] = useState('');
+  const [guide, setGuide] = useState<{ axis: 'col' | 'row'; at: number } | null>(null);
+  const [dragTab, setDragTab] = useState<{ name: string; over: string | null } | null>(null);
+  // the defined names of the workbook (SheetAPI.Names, then the patches that change them)
+  const [names, setNames] = useState<SheetModel.NameInfo[]>([]);
+  const circlesRef = useRef<readonly { r: number; c: number }[]>([]);
+  // the third wave (charts, sparklines, pivot tables): what the painter and the handlers read before the hook exists
+  const sparkRef = useRef<ReadonlyMap<number, SparkPaint>>(new Map());
+  const objectsPatch = useRef<(p: SheetModel.Patch) => void>(() => undefined);
+  const protectedRef = useRef<(r: number, c: number) => { name: string } | undefined>(
+    () => undefined,
+  );
+  const trackScroll = useRef(false);
 
   // What the handlers read: the latest values, without re-creating them on every render.
   const selRef = useRef(sel);
@@ -319,6 +385,15 @@ function SheetGrid({
   const fillPreviewRef = useRef<Rect | null>(null);
   const barRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLInputElement>(null);
+  const zoomRef = useRef(1);
+  const repaintRef = useRef<() => void>(() => undefined);
+  const showFormulasRef = useRef(false);
+  const layoutRef = useRef<LayoutData | null>(null);
+  const pendingCaret = useRef<number | null>(null);
+  // while Insert Function is open the field being typed in loses the focus but keeps its edit
+  const holdEdit = useRef(false);
+  const insertFunctionRef = useRef<() => void>(() => undefined);
+  const savedCaret = useRef<number | null>(null);
 
   const used = sheets.find((s) => s.name === active);
   const extent = useMemo(
@@ -354,6 +429,7 @@ function SheetGrid({
   }, []);
 
   // ---- painting ----
+  // "show formulas" is the engine's view (QueryFormulas): the cache holds the formula text of those cells
   const paint = useCallback(() => {
     rafRef.current = 0;
     const canvas = canvasRef.current;
@@ -374,11 +450,16 @@ function SheetGrid({
           ? clipRef.current.rect
           : null,
       fillPreview: fillPreviewRef.current,
+      circles: circlesRef.current,
+      sparklines: sparkRef.current,
     });
   }, [cache, readOnly, viewBox]);
   const schedulePaint = useCallback(() => {
     if (!rafRef.current) rafRef.current = raf(paint);
   }, [paint]);
+  useLayoutEffect(() => {
+    repaintRef.current = schedulePaint;
+  }, [schedulePaint]);
 
   // ---- data: the window around the viewport, fetched in the background and coalesced ----
   const pump = useCallback(async (): Promise<void> => {
@@ -406,8 +487,11 @@ function SheetGrid({
         if (cache.has(quads.map((q) => grew(q, MARGIN_ROWS / 2, MARGIN_COLS / 2)))) break;
         const ok = await cache.load(quads.map((q) => grew(q, MARGIN_ROWS, MARGIN_COLS)));
         if (!alive.current) break;
-        if (ok) schedulePaint();
-        else st.again = true;
+        if (ok) {
+          schedulePaint();
+          // what the cells carry (a drop-down arrow, a note) is read from the cache when drawn over the grid
+          loadedRef.current();
+        } else st.again = true;
       } while (st.again);
     } catch (e) {
       if (alive.current) setError(errorMessage(e));
@@ -420,7 +504,8 @@ function SheetGrid({
     async (name: string): Promise<void> => {
       const l = await api.sheet.layout(sid, name);
       if (!alive.current || activeRef.current !== name) return;
-      const g = geometryOf(l);
+      layoutRef.current = l;
+      const g = geometryOf(l, zoomRef.current);
       geoRef.current = g;
       setGeo(g);
     },
@@ -435,14 +520,18 @@ function SheetGrid({
 
   const afterChange = useCallback(
     async (p: SheetModel.Patch, structural: boolean): Promise<void> => {
+      objectsPatch.current(p);
       await cache.patch(p);
       if (!alive.current) return;
       setSheets(p.sheets);
       sheetsRef.current = p.sheets;
+      if (p.names) setNames(p.names);
       setHistory({ canUndo: p.canUndo, canRedo: p.canRedo });
       try {
-        if (!p.sheets.some((s) => s.name === activeRef.current)) {
-          // The active sheet is gone (deleted): move to one that is left, not to its stale layout.
+        const here = p.sheets.find((s) => s.name === activeRef.current);
+        if (!here || here.hidden) {
+          // The active sheet is gone (deleted) or hidden (a hide, or the undo of a show): move to one that
+          // is left, not to its stale layout.
           const left = p.sheets.find((s) => !s.hidden) ?? p.sheets[0];
           if (left) await activateRef.current?.(left.name);
         } else if (p.reload || structural) await loadLayout(activeRef.current);
@@ -458,7 +547,7 @@ function SheetGrid({
 
   /** Runs commands as one undoable step. Throws the engine's error. */
   const applyOps = useCallback(
-    async (ops: Op[], onApplied?: () => void): Promise<void> => {
+    async (ops: Op[], onApplied?: () => void): Promise<SheetModel.Patch> => {
       // Marked before the command is sent: the serializer reads the engine when the save runs, which
       // is after this command, so closing the tab or a reload from disk cannot lose it.
       markDirty(serializer());
@@ -468,20 +557,43 @@ function SheetGrid({
         p,
         ops.some((o) => o.op !== 'setCell' && o.op !== 'clear'),
       );
+      return p;
     },
     [afterChange, cache, markDirty, serializer, sid],
   );
 
-  const run = useCallback(
-    async (ops: Op[], onApplied?: () => void): Promise<boolean> => {
-      if (readOnly) return false;
+  /** Runs commands as one undoable step; the patch, or null when the engine refused (shown as an error). */
+  const runPatch = useCallback(
+    async (ops: Op[], onApplied?: () => void): Promise<SheetModel.Patch | null> => {
+      if (readOnly) return null;
       try {
-        await applyOps(ops, onApplied);
+        const p = await applyOps(ops, onApplied);
         if (alive.current) setError('');
-        return true;
+        return p;
       } catch (e) {
-        if (alive.current) setError(errorMessage(e));
-        return false;
+        if (alive.current) setError(explainEngineError(errorMessage(e)));
+        return null;
+      }
+    },
+    [applyOps, readOnly],
+  );
+
+  const run = useCallback(
+    async (ops: Op[], onApplied?: () => void): Promise<boolean> =>
+      (await runPatch(ops, onApplied)) !== null,
+    [runPatch],
+  );
+
+  /** Sends commands as one undoable step; the engine's refusal as text (for a dialog), null when it went through. */
+  const tryRun = useCallback(
+    async (ops: Op[]): Promise<string | null> => {
+      if (readOnly) return i18next.t('office.sheet.readOnlyShort');
+      try {
+        await applyOps(ops);
+        if (alive.current) setError('');
+        return null;
+      } catch (e) {
+        return explainEngineError(errorMessage(e));
       }
     },
     [applyOps, readOnly],
@@ -491,6 +603,8 @@ function SheetGrid({
     async (undo: boolean): Promise<void> => {
       if (readOnly) return;
       try {
+        // an undo right after Enter acts on that edit, not before it: wait for the commands in flight
+        await opsSettled(sid);
         const w = cache.window() ?? NO_WINDOW;
         markDirty(serializer());
         const p = await trackOp(sid, undo ? api.sheet.undo(sid, w) : api.sheet.redo(sid, w));
@@ -570,7 +684,7 @@ function SheetGrid({
       setGrow((x) => ({ ...x, rows: Math.min(MAX_ROW + 1, e.rows + 100) }));
     if (el.scrollLeft + (s.w || 800) > HEADER_W + g.cols.offset(e.cols) - 200 && e.cols <= MAX_COL)
       setGrow((x) => ({ ...x, cols: Math.min(MAX_COL + 1, e.cols + 10) }));
-    if (editRef.current) setScrollView({ ...scrollRef.current });
+    if (editRef.current || trackScroll.current) setScrollView({ ...scrollRef.current });
     schedulePaint();
     void pump();
   }, [pump, schedulePaint]);
@@ -632,6 +746,9 @@ function SheetGrid({
     [vaultId, path, sid],
   );
 
+  // What the generic commands (office:undo, office:redo: Ctrl+Z, Ctrl+Y, the palette) act on while this
+  // tab is in front. The keys are the registry's: a cell being edited and the formula bar are text
+  // fields, which undo their own text (textFieldHasFocus in office/historyCommands.ts).
   // What an unmount still owes the document: the draft being typed, then the commands in flight.
   useEffect(() => {
     registerDraft(sid, async () => {
@@ -664,8 +781,23 @@ function SheetGrid({
       alive.current = false;
       dragCleanup.current?.();
       if (rafRef.current) caf(rafRef.current);
+      // a paint that was cancelled is not pending any more (the effect runs again in StrictMode)
+      rafRef.current = 0;
     };
   }, [firstSheet, loadLayout]);
+
+  // The defined names: read once; the patches that change them carry the new list.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve()
+      .then(() => api.sheet.info(sid))
+      .then((i) => live && setNames(i.names ?? []))
+      // the list is a nicety (the box and the manager): a failure leaves it empty
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [sid]);
 
   // The language of the numbers and dates follows the interface.
   const langRef = useRef(i18n.language);
@@ -720,7 +852,21 @@ function SheetGrid({
   useLayoutEffect(() => {
     schedulePaint();
     void pump();
-  }, [geo, size, extent, sel, marching, fillPreview, rev, scrollView, edit, schedulePaint, pump]);
+  }, [
+    geo,
+    size,
+    extent,
+    sel,
+    marching,
+    fillPreview,
+    rev,
+    scrollView,
+    edit,
+    showFormulas,
+    zoom,
+    schedulePaint,
+    pump,
+  ]);
 
   // The formula bar: what the active cell holds.
   useEffect(() => {
@@ -747,6 +893,12 @@ function SheetGrid({
     async (typed?: string): Promise<void> => {
       if (readOnly || editRef.current) return;
       const { ar: r, ac: c } = selRef.current;
+      // the cells of a pivot table are its result: the Fields pane changes it, not a keystroke
+      const owner = protectedRef.current(r, c);
+      if (owner) {
+        setError(i18next.t('office.pivot.protectedNamed', { name: owner.name }));
+        return;
+      }
       let initial = typed ?? '';
       if (typed === undefined) {
         try {
@@ -778,6 +930,38 @@ function SheetGrid({
     setEdit(null);
   }, []);
 
+  /**
+   * Whether the value typed into a cell is let in by its data validation: a stop refuses it (the edit
+   * goes on), a warning asks whether to keep it, an information only says so.
+   */
+  const acceptTyped = useCallback(
+    async (r: number, c: number, value: string): Promise<boolean> => {
+      let verdict: Verdict;
+      try {
+        verdict = verdictOf(await api.sheet.checkValue(sid, activeRef.current, r, c, value));
+      } catch {
+        // no verdict (the engine could not be asked): the command that follows has its own answer
+        return true;
+      }
+      if (verdict.kind === 'accept') return true;
+      holdEdit.current = true;
+      try {
+        if (verdict.kind === 'refuse') {
+          await dialog.alert(verdict.title, verdict.message);
+          return false;
+        }
+        if (verdict.kind === 'ask') return await dialog.confirm(verdict.title, verdict.message);
+        await dialog.alert(verdict.title, verdict.message);
+        return true;
+      } finally {
+        holdEdit.current = false;
+        // a refused value stays in its field, for the user to correct
+        if (editRef.current) (editorRef.current ?? barRef.current)?.focus();
+      }
+    },
+    [sid],
+  );
+
   const commit = useCallback(
     async (dr: number, dc: number): Promise<void> => {
       const e = editRef.current;
@@ -793,6 +977,8 @@ function SheetGrid({
           }
         };
         if (e.value === e.initial) return moveAfter();
+        // the rule of the cell may refuse what was typed, or ask, or only say so
+        if (!(await acceptTyped(e.r, e.c, e.value))) return;
         const ok = await run([
           mkOp({ op: 'setCell', sheet: activeRef.current, row: e.r, col: e.c, value: e.value }),
         ]);
@@ -801,7 +987,7 @@ function SheetGrid({
         committing.current = false;
       }
     },
-    [endEdit, run, select],
+    [acceptTyped, endEdit, run, select],
   );
 
   const cancelEdit = useCallback(() => {
@@ -820,6 +1006,12 @@ function SheetGrid({
 
   const editorKeys = (ev: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (ev.nativeEvent.isComposing) return;
+    if (ev.key === 'F3' && ev.shiftKey) {
+      // Insert Function while typing: the text field keeps its keys, so the registry's hotkey is blocked here
+      ev.preventDefault();
+      insertFunctionRef.current();
+      return;
+    }
     if (ev.key === 'Enter') {
       ev.preventDefault();
       void commit(ev.shiftKey ? -1 : 1, 0);
@@ -833,6 +1025,7 @@ function SheetGrid({
   };
 
   const editorBlur = (ev: React.FocusEvent, other: 'bar' | 'cell'): void => {
+    if (holdEdit.current) return; // a dialog of this view has the focus for a moment
     // Focus moving between the cell and the formula bar keeps the edit going.
     const to = other === 'bar' ? barRef.current : editorRef.current;
     if (ev.relatedTarget && ev.relatedTarget === to) return;
@@ -950,12 +1143,14 @@ function SheetGrid({
     ]);
   };
 
-  const mergeSel = async (merge: boolean): Promise<void> => {
+  const mergeSel = async (merge: boolean, center = false): Promise<void> => {
     if (readOnly) return;
     const range = growToMerges(selRect(selRef.current), geoRef.current.merges);
     const sheet = activeRef.current;
+    // "merge and center" is the merge and the centred alignment of the merged cell, one step
+    const centre = merge && center ? [setStyleOp(sheet, range, { HAlign: 'center' })] : [];
     try {
-      await applyOps([mkOp({ op: merge ? 'merge' : 'unmerge', sheet, range })]);
+      await applyOps([mkOp({ op: merge ? 'merge' : 'unmerge', sheet, range }), ...centre]);
       setError('');
     } catch (e) {
       // The engine refuses to drop content silently: ask, then repeat with force.
@@ -963,7 +1158,7 @@ function SheetGrid({
         if (
           await dialog.confirm(t('office.sheet.mergeTitle'), t('office.sheet.mergeDiscard'), true)
         )
-          await run([mkOp({ op: 'merge', sheet, range, force: true })]);
+          await run([mkOp({ op: 'merge', sheet, range, force: true }), ...centre]);
       } else setError(errorMessage(e));
     }
   };
@@ -987,6 +1182,417 @@ function SheetGrid({
         hasHeader: range.r1 === 0 && g.frozenRows > 0,
       }),
     ]);
+  };
+
+  // ---- formatting, layout and data: the actions of the toolbar, the dialogs, the menus and the commands ----
+  const zoomScroll = useRef<number | null>(null);
+  const setZoom = (z: number): void => {
+    const next = clampZoom(z);
+    const old = zoomRef.current;
+    if (next === old) return;
+    zoomRef.current = next;
+    zoomScroll.current = next / old;
+    setZoomState(next);
+    const g = geometryOf(layoutRef.current, next);
+    geoRef.current = g;
+    setGeo(g);
+  };
+
+  // the scroll position follows the zoom once the new size of the grid is in place
+  useLayoutEffect(() => {
+    const k = zoomScroll.current;
+    const el = gridRef.current;
+    if (k === null || !el) return;
+    zoomScroll.current = null;
+    el.scrollLeft = el.scrollLeft * k;
+    el.scrollTop = el.scrollTop * k;
+    scrollRef.current = { left: el.scrollLeft, top: el.scrollTop };
+    setScrollView({ ...scrollRef.current });
+  }, [geo]);
+
+  /** The cells to sort or compare: a single cell is the table around it (the used area). */
+  const tableRect = (): Rect => {
+    const r = selRect(selRef.current);
+    const u = sheetsRef.current.find((s) => s.name === activeRef.current);
+    const whole = r.r1 === r.r2 && r.c1 === r.c2;
+    return whole
+      ? { r1: 0, c1: 0, r2: Math.max((u?.rows ?? 1) - 1, 0), c2: Math.max((u?.cols ?? 1) - 1, 0) }
+      : usedRect(r);
+  };
+  const hasHeaderGuess = (): boolean => geoRef.current.frozenRows > 0 || !!geoRef.current.filter;
+
+  const closeDialog = (): void => {
+    setDialogState(null);
+    holdEdit.current = false;
+    // an edit that was waiting for the dialog goes on in its field
+    if (editRef.current) editorRef.current?.focus();
+    else focusGrid();
+  };
+
+  const openFunctionDialog = (): void => {
+    holdEdit.current = !!editRef.current;
+    const field = document.activeElement === barRef.current ? barRef.current : editorRef.current;
+    savedCaret.current = editRef.current ? (field?.selectionStart ?? null) : null;
+    setDialogState({ kind: 'function' });
+  };
+
+  useLayoutEffect(() => {
+    insertFunctionRef.current = openFunctionDialog;
+  });
+
+  const toggleFormulas = (): void => {
+    showFormulasRef.current = !showFormulasRef.current;
+    // the cells are asked for again, with their formulas (or their values)
+    cache.showFormulas(showFormulasRef.current);
+    setShowFormulas(showFormulasRef.current);
+    schedulePaint();
+    void pump();
+  };
+
+  // ---- names, validation, conditional formatting and notes (SheetExtras.tsx) ----
+  const vbNow = {
+    width: size.w || 800,
+    height: size.h || 480,
+    geo,
+    scrollLeft: scrollView.left,
+    scrollTop: scrollView.top,
+    extent,
+  };
+  const partsNow = partsOf(vbNow);
+  const extras = useSheetExtras({
+    sid,
+    readOnly,
+    active,
+    rev,
+    cache,
+    names,
+    sheets,
+    sel,
+    selRef,
+    activeRef,
+    detail,
+    editing: !!edit,
+    cellDropdown: cache.cells.get(cellKey(sel.ar, sel.ac))?.dropdown === true,
+    boxOf: (a) => screenRect(partsNow.rows, partsNow.cols, a, extent),
+    run: runPatch,
+    tryRun,
+    select: (s) => select(s),
+    activate: (name) => activate(name, activeRef.current),
+    focusGrid,
+    fail: (e) => setError(errorMessage(e)),
+    hold: (on) => {
+      holdEdit.current = on && !!editRef.current;
+    },
+  });
+  useLayoutEffect(() => {
+    circlesRef.current = extras.circles;
+    schedulePaint();
+  }, [extras.circles, schedulePaint]);
+
+  // ---- charts, sparklines and pivot tables (SheetObjects.tsx) ----
+  const objects = useSheetObjects({
+    sid,
+    readOnly,
+    active,
+    rev,
+    sheets,
+    sel,
+    selRef,
+    activeRef,
+    geo,
+    scroll: scrollView,
+    size,
+    gridRef,
+    cache,
+    tableRect,
+    boxOf: (a) => screenRect(partsNow.rows, partsNow.cols, a, extent),
+    run: runPatch,
+    select: (s) => select(s),
+    activate: (name) => activate(name, activeRef.current),
+    focusGrid,
+    fail: (e) => setError(errorMessage(e)),
+    hold: (on) => {
+      holdEdit.current = on && !!editRef.current;
+    },
+    scrollBy: (dx, dy) => gridRef.current?.scrollBy(dx, dy),
+    openMenu: (x, y, items) => setMenu({ x, y, items }),
+  });
+  useLayoutEffect(() => {
+    objectsPatch.current = objects.notePatch;
+    protectedRef.current = objects.protectedAt;
+    trackScroll.current = objects.tracksScroll;
+  });
+  useLayoutEffect(() => {
+    sparkRef.current = objects.sparklines;
+    schedulePaint();
+  }, [objects.sparklines, schedulePaint]);
+
+  const actionsRef = useRef<SheetActions | null>(null);
+  useLayoutEffect(() => {
+    actionsRef.current = makeSheetActions({
+      cache,
+      sid,
+      lang,
+      readOnly: () => readOnly,
+      sheet: () => activeRef.current,
+      sel: () => selRef.current,
+      geo: () => geoRef.current,
+      sheets: () => sheetsRef.current,
+      zoom: () => zoomRef.current,
+      fontFamily: () => (canvasRef.current ? readTheme(canvasRef.current).font : 'sans-serif'),
+      run: runPatch,
+      mergeSel,
+      fail: (e) => setError(errorMessage(e)),
+      sortQuick: sortSel,
+      ui: {
+        openFormatCells: () => setDialogState({ kind: 'format' }),
+        openSort: () =>
+          setDialogState({ kind: 'sort', range: tableRect(), hasHeader: hasHeaderGuess() }),
+        openDuplicates: () =>
+          setDialogState({ kind: 'duplicates', range: tableRect(), hasHeader: hasHeaderGuess() }),
+        openFunction: openFunctionDialog,
+        setZoom,
+        toggleFormulas,
+        activateSheet: (name) => activate(name, activeRef.current),
+        ...extras.ui,
+        ...objects.ui,
+      },
+      ext: {
+        ...extras.state,
+        chartSelected: objects.state.chartSelected,
+        pivotHere: objects.state.pivotHere,
+        hasPivots: objects.state.hasPivots,
+        hasPivotsOnSheet: objects.state.hasPivotsOnSheet,
+      },
+    });
+  });
+  // What the toolbar, the menus and the tabs call: the actions of the latest render, which read the
+  // selection, the cache and the engine's answers when they run (never while the view is drawn).
+  const actions = useMemo<ActionsApi>(
+    () => ({
+      run: (a) => actionsRef.current?.run(a) ?? Promise.resolve(),
+      can: (a) => actionsRef.current?.can(a) ?? false,
+      patch: (p) => actionsRef.current?.patch(p) ?? Promise.resolve(null),
+      borders: (p, s, c) => actionsRef.current?.borders(p, s, c) ?? Promise.resolve(null),
+      resize: (axis, i, n, size) =>
+        actionsRef.current?.resize(axis, i, n, size) ?? Promise.resolve(null),
+      autofit: (axis, range) => actionsRef.current?.autofit(axis, range) ?? Promise.resolve(),
+      moveSheet: (name, to) => actionsRef.current?.moveSheet(name, to) ?? Promise.resolve(),
+      tabColor: (name, hex) => actionsRef.current?.tabColor(name, hex) ?? Promise.resolve(),
+      hideSheet: () => actionsRef.current?.hideSheet() ?? Promise.resolve(),
+      unhideSheet: (name) => actionsRef.current?.unhideSheet(name) ?? Promise.resolve(),
+    }),
+    [],
+  );
+
+  const applyFormat = async (
+    patch: StylePatch,
+    border: { preset: Parameters<typeof borderOps>[2]; style: string; color: string } | null,
+  ): Promise<void> => {
+    const sheet = activeRef.current;
+    const r = growToMerges(selRect(selRef.current), geoRef.current.merges);
+    const ops: Op[] = [];
+    if (Object.keys(patch).length > 0) ops.push(setStyleOp(sheet, r, patch));
+    if (border) ops.push(...borderOps(sheet, r, border.preset, border.style, border.color));
+    if (ops.length > 0) await runPatch(ops);
+  };
+
+  const applySort = async (range: Rect, c: SortChoice): Promise<void> => {
+    await runPatch([sortOp(activeRef.current, range, c.keys, c.hasHeader, c.orientation)]);
+  };
+
+  const applyDuplicates = async (
+    range: Rect,
+    hasHeader: boolean,
+    cols: number[],
+  ): Promise<void> => {
+    const p = await runPatch([
+      removeDuplicatesOp(activeRef.current, range, hasHeader, cols, range.c2 - range.c1 + 1),
+    ]);
+    if (!p) return;
+    const count = p.count ?? 0;
+    await dialog.alert(
+      t('commands.sheet_remove_duplicates'),
+      count === 0 ? t('office.sheet.dup.none') : t('office.sheet.dup.done', { count }),
+    );
+  };
+
+  const applyConditions = async (col: number, conds: Cond[], and: boolean): Promise<void> => {
+    await runPatch([filterOp(activeRef.current, undefined, [criterionFromConds(col, conds, and)])]);
+  };
+
+  const openFilterMenu = (
+    col: number,
+    box?: { x: number; y: number; w: number; h: number },
+  ): void => {
+    const el = gridRef.current;
+    if (!el || !geoRef.current.filter) return;
+    const at = el.getBoundingClientRect();
+    const b = box ?? filterBoxOf(col);
+    setFilterMenu({
+      col,
+      x: at.left + (b?.x ?? HEADER_W),
+      y: at.top + (b ? b.y + b.h + 2 : HEADER_H),
+    });
+  };
+
+  const filterBoxOf = (col: number) => {
+    const f = geoRef.current.filter;
+    if (!f) return null;
+    const { rows, cols } = partsOf(viewBox());
+    return filterButtonBox(rows, cols, f.range.r1, col);
+  };
+
+  // the text of the cell that heads a column, to name it in the dialogs and the filter
+  const headerText = (c: number, row = 0): string => cache.text(row, c);
+
+  // ---- find and replace (FindBar) ----
+  const findRef = useRef<OfficeFind | null>(null);
+  useLayoutEffect(() => {
+    findRef.current = createSheetFind({
+      sid,
+      sheet: () => activeRef.current,
+      active: () => ({ r: selRef.current.ar, c: selRef.current.ac }),
+      goTo: (r, c) => select(single(r, c)),
+      run: runPatch,
+      report: (count, skipped) =>
+        void dialog.alert(
+          i18next.t('office.find.replaceTitle'),
+          skipped > 0
+            ? i18next.t('office.sheet.replacedSkipped', { count, skipped })
+            : i18next.t('office.sheet.replaced', { count }),
+        ),
+    });
+  }, [sid, runPatch, select]);
+  // what the find bar and the registered controller call: the search of the latest render
+  const find = useMemo<OfficeFind>(
+    () => ({
+      search: (q) => findRef.current?.search(q) ?? Promise.resolve({ count: 0, current: -1 }),
+      next: () => findRef.current?.next(),
+      prev: () => findRef.current?.prev(),
+      replace: (w, all) => findRef.current?.replace(w, all) ?? Promise.resolve(0),
+    }),
+    [],
+  );
+
+  const ctl = useRef({ history, readOnly, go: history1 });
+  useLayoutEffect(() => {
+    ctl.current = { history, readOnly, go: history1 };
+  });
+  useEffect(
+    () =>
+      registerOffice({
+        kind: 'sheet',
+        path,
+        readOnly: () => ctl.current.readOnly,
+        // a command still in flight is a step too: an undo right after Enter must not be lost
+        canUndo: () => ctl.current.history.canUndo || hasOpsInFlight(sid),
+        canRedo: () => ctl.current.history.canRedo,
+        undo: () => void ctl.current.go(true),
+        redo: () => void ctl.current.go(false),
+        // the search bar and its engine-backed search (office:find, office:replace)
+        find,
+        openFind: (replace) => setFindOpen((o) => ({ replace, n: (o?.n ?? 0) + 1 })),
+      }),
+    [path, sid, find],
+  );
+
+  // What the sheet commands (sheet:bold, sheet:filter...) act on while this tab is in front.
+  useEffect(
+    () =>
+      registerSheet({
+        path,
+        readOnly: () => ctl.current.readOnly,
+        can: (a) => actions.can(a),
+        run: (a) => void actions.run(a),
+      }),
+    [path, sid, actions],
+  );
+
+  /** Puts the formula bar's or the cell editor's caret where it is asked to be. */
+  useLayoutEffect(() => {
+    const c = pendingCaret.current;
+    if (c === null || !edit) return;
+    const el = editorRef.current ?? barRef.current;
+    if (!el) return;
+    pendingCaret.current = null;
+    el.focus();
+    el.setSelectionRange(c, c);
+    setCaret(c);
+  }, [edit]);
+
+  /** Insert Function: the name goes into the formula being typed, or starts one. */
+  const insertFunction = (name: string): void => {
+    const call = '=' + name + '(';
+    const e = editRef.current;
+    holdEdit.current = false;
+    setDialogState(null);
+    if (!e) {
+      void startEdit(call).then(() => {
+        pendingCaret.current = call.length;
+        setCaret(call.length);
+      });
+      return;
+    }
+    const pos = Math.min(savedCaret.current ?? e.value.length, e.value.length);
+    if (!e.value.startsWith('=')) {
+      pendingCaret.current = call.length;
+      setDraft(call);
+      return;
+    }
+    const prefix = namePrefixAt(e.value, pos);
+    const before = e.value.slice(0, pos - prefix.length);
+    const after = e.value.slice(pos);
+    pendingCaret.current = before.length + call.length - 1;
+    setDraft(before + call.slice(1) + after);
+  };
+
+  /** A column of the filter named by its header cell, else by its letter. */
+  const columnLabelOf = (col: number): string => {
+    const head = geo.filter ? headerText(col, geo.filter.range.r1).trim() : '';
+    return head !== '' ? head : colName(col);
+  };
+
+  // the catalog of functions: asked for when a formula is typed or Insert Function opens
+  const wantFunctions = dialogState?.kind === 'function' || !!edit?.value.startsWith('=');
+  useEffect(() => {
+    if (!wantFunctions || functions) return;
+    let live = true;
+    loadFunctions().then(
+      (list) => live && setFunctions({ list, index: functionIndex(list) }),
+      (e: unknown) => live && setFunctionsError(errorMessage(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantFunctions, functions]);
+
+  /** The notes' entries of the context menu: what they offer depends on the cell. */
+  const noteItems = (): MenuItem[] => {
+    const here = extras.state.noteHere();
+    return [
+      {
+        label: here === 'note' ? t('office.sheet.notes.edit') : t('office.sheet.notes.new'),
+        separator: true,
+        disabled: readOnly || here === 'thread',
+        onSelect: () => void actions.run('note-edit'),
+      },
+      ...(here === 'note'
+        ? [
+            {
+              label: t('commands.sheet_note_delete'),
+              disabled: readOnly,
+              danger: true,
+              onSelect: () => void actions.run('note-delete'),
+            },
+            {
+              label: t('commands.sheet_note_toggle'),
+              disabled: readOnly,
+              onSelect: () => void actions.run('note-toggle'),
+            },
+          ]
+        : []),
+    ];
   };
 
   const menuFor = (): MenuItem[] => {
@@ -1056,6 +1662,102 @@ function SheetGrid({
         onSelect: () => sortSel(false),
       },
       { label: t('office.sheet.sortDesc'), disabled: readOnly, onSelect: () => sortSel(true) },
+      {
+        label: t('commands.sheet_sort'),
+        disabled: readOnly,
+        onSelect: () => void actions.run('sort'),
+      },
+      {
+        label: g.filter ? t('office.sheet.filter.remove') : t('commands.sheet_filter'),
+        disabled: readOnly,
+        onSelect: () => void actions.run('filter'),
+      },
+      {
+        label: t('commands.sheet_format_cells'),
+        separator: true,
+        disabled: readOnly,
+        onSelect: () => void actions.run('format-cells'),
+      },
+      ...noteItems(),
+      {
+        label: t('commands.sheet_validation'),
+        separator: true,
+        disabled: readOnly,
+        onSelect: () => void actions.run('validation'),
+      },
+      {
+        label: t('commands.sheet_define_name'),
+        disabled: readOnly,
+        onSelect: () => void actions.run('define-name'),
+      },
+      {
+        label: t('commands.sheet_cf_rules'),
+        onSelect: () => void actions.run('cf-rules'),
+      },
+      {
+        label: t('commands.sheet_chart_insert'),
+        separator: true,
+        disabled: readOnly,
+        onSelect: () => void actions.run('chart-insert'),
+      },
+      {
+        label: t('commands.sheet_pivot_insert'),
+        disabled: readOnly,
+        onSelect: () => void actions.run('pivot-insert'),
+      },
+      ...(objects.state.pivotHere()
+        ? [
+            {
+              label: t('commands.sheet_pivot_refresh'),
+              disabled: !actions.can('pivot-refresh'),
+              onSelect: () => void actions.run('pivot-refresh'),
+            },
+            {
+              label: t('commands.sheet_pivot_fields'),
+              onSelect: () => void actions.run('pivot-fields'),
+            },
+          ]
+        : []),
+      ...(wholeCols
+        ? [
+            {
+              label: t('commands.sheet_hide_columns'),
+              separator: true,
+              disabled: readOnly,
+              onSelect: () => void actions.run('hide-columns'),
+            },
+            {
+              label: t('commands.sheet_unhide_columns'),
+              disabled: !actions.can('unhide-columns'),
+              onSelect: () => void actions.run('unhide-columns'),
+            },
+            {
+              label: t('commands.sheet_autofit_columns'),
+              disabled: readOnly,
+              onSelect: () => void actions.run('autofit-columns'),
+            },
+          ]
+        : []),
+      ...(wholeRows
+        ? [
+            {
+              label: t('commands.sheet_hide_rows'),
+              separator: true,
+              disabled: readOnly,
+              onSelect: () => void actions.run('hide-rows'),
+            },
+            {
+              label: t('commands.sheet_unhide_rows'),
+              disabled: !actions.can('unhide-rows'),
+              onSelect: () => void actions.run('unhide-rows'),
+            },
+            {
+              label: t('commands.sheet_autofit_rows'),
+              disabled: readOnly,
+              onSelect: () => void actions.run('autofit-rows'),
+            },
+          ]
+        : []),
     ];
   };
 
@@ -1068,16 +1770,28 @@ function SheetGrid({
     const g = geoRef.current;
     const k = key.length === 1 ? key.toLowerCase() : key;
 
-    if (mod && k === 'z') {
+    // the combinations the grid takes for itself: bold, the filter, find, the zoom... (gridKeys.ts)
+    const own = gridKeyCommand(e.nativeEvent);
+    if (own) {
       e.preventDefault();
-      void history1(!e.shiftKey);
+      void own.run();
       return;
     }
-    if (mod && k === 'y') {
+    // Alt+Down on a cell of the header row of a filter opens the list of its column
+    const fr = geoRef.current.filter?.range;
+    if (e.altKey && key === 'ArrowDown' && fr && s.ar === fr.r1 && s.ac >= fr.c1 && s.ac <= fr.c2) {
       e.preventDefault();
-      void history1(false);
+      openFilterMenu(s.ac);
       return;
     }
+
+    // Alt+Down on a cell with a list validation opens its list
+    if (e.altKey && key === 'ArrowDown' && extras.state.hasList()) {
+      e.preventDefault();
+      extras.ui.openList();
+      return;
+    }
+
     if (mod && k === 'a') {
       e.preventDefault();
       select({ ar: 0, ac: 0, fr: MAX_ROW, fc: MAX_COL }, false);
@@ -1156,6 +1870,8 @@ function SheetGrid({
         return;
       }
       case 'F2':
+        // Shift+F2 is the note's: the registry's command takes it
+        if (e.shiftKey) return;
         e.preventDefault();
         void startEdit();
         return;
@@ -1263,9 +1979,30 @@ function SheetGrid({
     const pt = local(e);
     if (!pt) return;
     setMenu(null);
+    objects.deselect();
     const vb = viewBox();
     const { rows, cols } = partsOf(vb);
     const cur = selRef.current;
+    // The drop-down button of a filter column.
+    const fb = filterButtons(geoRef.current.filter);
+    if (fb) {
+      for (const b of fb.cols) {
+        const bx = filterButtonBox(rows, cols, fb.row, b.col);
+        if (bx && pt.x >= bx.x && pt.x <= bx.x + bx.w && pt.y >= bx.y && pt.y <= bx.y + bx.h) {
+          e.preventDefault();
+          select(single(fb.row, b.col), false);
+          openFilterMenu(b.col, bx);
+          return;
+        }
+      }
+    }
+    // The edge of a row or column header: drag it to resize.
+    const edge = readOnly ? null : resizeEdgeAt(geoRef.current, scrollRef.current, pt.x, pt.y);
+    if (edge) {
+      e.preventDefault();
+      beginResize(edge, pt);
+      return;
+    }
     // The fill handle at the corner of the selection.
     const box = screenRect(rows, cols, selRect(cur), vb.extent);
     if (
@@ -1318,6 +2055,80 @@ function SheetGrid({
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
     dragCleanup.current = cleanup;
+  };
+
+  /** The lines a resize or an autofit of one edge acts on: the whole selection when the edge is in it. */
+  const linesOfEdge = (axis: 'col' | 'row', index: number): { from: number; to: number } => {
+    const r = selRect(selRef.current);
+    if (axis === 'col' && r.r1 === 0 && r.r2 === MAX_ROW && index >= r.c1 && index <= r.c2)
+      return { from: r.c1, to: r.c2 };
+    if (axis === 'row' && r.c1 === 0 && r.c2 === MAX_COL && index >= r.r1 && index <= r.r2)
+      return { from: r.r1, to: r.r2 };
+    return { from: index, to: index };
+  };
+
+  const beginResize = (
+    edge: { axis: 'col' | 'row'; index: number },
+    pt: { x: number; y: number },
+  ): void => {
+    const g = geoRef.current;
+    const startSize = edge.axis === 'col' ? g.cols.size(edge.index) : g.rows.size(edge.index);
+    const startAt = edge.axis === 'col' ? pt.x : pt.y;
+    const at = (ev: { clientX: number; clientY: number }): number => {
+      const box = gridRef.current?.getBoundingClientRect();
+      return edge.axis === 'col' ? ev.clientX - (box?.left ?? 0) : ev.clientY - (box?.top ?? 0);
+    };
+    const floor = edge.axis === 'col' ? 12 : 6;
+    const move = (ev: MouseEvent): void => {
+      const size = Math.max(floor, startSize + at(ev) - startAt);
+      // the guide shows where the edge would be
+      const base = edge.axis === 'col' ? g.cols.offset(edge.index) : g.rows.offset(edge.index);
+      const sc = edge.axis === 'col' ? scrollRef.current.left : scrollRef.current.top;
+      const frozen = edge.axis === 'col' ? g.frozenCols : g.frozenRows;
+      const head = edge.axis === 'col' ? HEADER_W : HEADER_H;
+      setGuide({ axis: edge.axis, at: head + base + size - (edge.index >= frozen ? sc : 0) });
+    };
+    const finish = (): void => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      dragCleanup.current = null;
+      setGuide(null);
+    };
+    const up = (ev: MouseEvent): void => {
+      finish();
+      const delta = at(ev) - startAt;
+      if (Math.abs(delta) < 1) return;
+      const px = Math.max(floor, startSize + delta);
+      const { from, to } = linesOfEdge(edge.axis, edge.index);
+      const size = edge.axis === 'col' ? pxToChars(px, g.zoom) : pxToPoints(px, g.zoom);
+      void actions.resize(edge.axis, from, to - from + 1, size);
+    };
+    dragCleanup.current?.();
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    dragCleanup.current = finish;
+  };
+
+  const onMouseMoveGrid = (e: ReactMouseEvent<HTMLDivElement>): void => {
+    const el = gridRef.current;
+    const pt = local(e);
+    if (!el) return;
+    let cursor = '';
+    if (pt) {
+      const edge = readOnly ? null : resizeEdgeAt(geoRef.current, scrollRef.current, pt.x, pt.y);
+      if (edge) cursor = edge.axis;
+    }
+    if (el.dataset.cursor !== cursor) {
+      if (cursor) el.dataset.cursor = cursor;
+      else delete el.dataset.cursor;
+    }
+    // the note of the cell under the pointer is shown as a tooltip
+    const over = pt ? hitTest(pt.x, pt.y) : null;
+    extras.setHover(
+      over?.kind === 'cell' && cache.cells.get(cellKey(over.r, over.c))?.note
+        ? { r: over.r, c: over.c }
+        : null,
+    );
   };
 
   const beginFill = (src: Rect): void => {
@@ -1375,6 +2186,12 @@ function SheetGrid({
   const onDoubleClick = (e: ReactMouseEvent<HTMLDivElement>): void => {
     const pt = local(e);
     if (!pt) return;
+    // a double click on the edge of a header fits the line to its text
+    const edge = readOnly ? null : resizeEdgeAt(geoRef.current, scrollRef.current, pt.x, pt.y);
+    if (edge) {
+      void actions.autofit(edge.axis, linesOfEdge(edge.axis, edge.index));
+      return;
+    }
     if (hitTest(pt.x, pt.y).kind === 'cell') void startEdit();
   };
 
@@ -1439,6 +2256,8 @@ function SheetGrid({
 
   const tabMenu = (e: ReactMouseEvent, name: string): void => {
     e.preventDefault();
+    // a press on a tab brings its sheet in front: the commands below act on the sheet in front
+    if (name !== activeRef.current) void activate(name, activeRef.current);
     const visible = sheets.filter((s) => !s.hidden).length;
     setMenu({
       x: e.clientX,
@@ -1455,62 +2274,101 @@ function SheetGrid({
           danger: true,
           onSelect: () => void deleteSheet(name),
         },
+        {
+          label: t('commands.sheet_move_sheet_left'),
+          separator: true,
+          disabled: readOnly || !visibleIndexIs(name, 'not-first'),
+          onSelect: () => void actions.moveSheet(name, neighbourIndex(name, -1)),
+        },
+        {
+          label: t('commands.sheet_move_sheet_right'),
+          disabled: readOnly || !visibleIndexIs(name, 'not-last'),
+          onSelect: () => void actions.moveSheet(name, neighbourIndex(name, 1)),
+        },
+        {
+          label: t('commands.sheet_tab_color'),
+          disabled: readOnly,
+          onSelect: () => void actions.tabColor(name),
+        },
+        {
+          label: t('commands.sheet_hide_sheet'),
+          separator: true,
+          disabled: readOnly || visible <= 1,
+          onSelect: () => void actions.hideSheet(),
+        },
+        {
+          label: t('commands.sheet_unhide_sheet'),
+          disabled: readOnly || !sheets.some((s) => s.hidden && !s.veryHidden),
+          onSelect: () => void actions.unhideSheet(),
+        },
       ],
     });
   };
 
+  /** The position (in the whole list, hidden sheets too) of the visible sheet next to `name`. */
+  const neighbourIndex = (name: string, delta: -1 | 1): number => {
+    const all = sheetsRef.current;
+    const vis = all.filter((s) => !s.hidden);
+    const n = vis[vis.findIndex((s) => s.name === name) + delta];
+    return n ? all.findIndex((s) => s.name === n.name) : -1;
+  };
+  const visibleIndexIs = (name: string, where: 'not-first' | 'not-last'): boolean => {
+    const vis = sheets.filter((s) => !s.hidden);
+    const i = vis.findIndex((s) => s.name === name);
+    return where === 'not-first' ? i > 0 : i >= 0 && i < vis.length - 1;
+  };
+
   // ---- reference box ----
   const gotoRef = (text: string): void => {
-    const at = parseRef(text);
     setRefDraft(null);
-    if (at) {
-      select(single(at.r, at.c));
-      focusGrid();
-    }
+    // a cell, a range or a defined name; what is none of them is said, not ignored
+    void extras.goto(text).then((problem) => {
+      if (problem) setError(problem);
+      else focusGrid();
+    });
   };
 
   // ---- render ----
   const r = selRect(sel);
-  const vb = {
-    width: size.w || 800,
-    height: size.h || 480,
-    geo,
-    scrollLeft: scrollView.left,
-    scrollTop: scrollView.top,
-    extent,
-  };
   const spacerW = HEADER_W + geo.cols.offset(extent.cols);
   const spacerH = HEADER_H + geo.rows.offset(extent.rows);
-  const parts = partsOf(vb);
+  const parts = partsNow;
   const box = edit
     ? screenRect(parts.rows, parts.cols, { r1: edit.r, c1: edit.c, r2: edit.r, c2: edit.c }, extent)
     : null;
   const formulaText = edit ? edit.value : (detail?.input ?? '');
-  const reference = refDraft ?? rangeRef(r);
+  const reference = refDraft ?? extras.nameFor(r) ?? rangeRef(r);
+  const fmtCell = cache.cells.get(cellKey(sel.ar, sel.ac));
+  const fmt = formatState(cache.styles[fmtCell?.s ?? 0], !!geo.merges.at(sel.ar, sel.ac));
+  const sep = lang() === 'it' ? ';' : ',';
+  const call = edit && functions ? callAt(edit.value, caret, sep) : null;
+  const helpOn = !!call && !!functions?.index.has(call.name);
 
   return (
     <>
-      <div className="sheet-toolbar" role="toolbar" aria-label={t('office.sheet.toolbar')}>
-        <button
+      <OfficeToolbar className="sheet-toolbar" label={t('office.sheet.toolbar')}>
+        {/* a press takes the focus as before: the cell being edited commits before the undo runs */}
+        <ToolButton
           className="icon-button"
-          aria-label={t('office.sheet.undo')}
-          title={t('office.sheet.undo')}
+          keepSelection={false}
+          label={t('office.sheet.undo')}
           disabled={readOnly || !history.canUndo}
           onClick={() => void history1(true)}
         >
           <Icon name="undo" size={16} />
-        </button>
-        <button
+        </ToolButton>
+        <ToolButton
           className="icon-button"
-          aria-label={t('office.sheet.redo')}
-          title={t('office.sheet.redo')}
+          keepSelection={false}
+          label={t('office.sheet.redo')}
           disabled={readOnly || !history.canRedo}
           onClick={() => void history1(false)}
         >
           <Icon name="redo" size={16} />
-        </button>
+        </ToolButton>
         <input
           className="sheet-ref"
+          list={namesListId}
           aria-label={t('office.sheet.reference')}
           value={reference}
           onFocus={(ev) => ev.currentTarget.select()}
@@ -1526,6 +2384,11 @@ function SheetGrid({
             }
           }}
         />
+        <datalist id={namesListId}>
+          {offeredNames(names, active).map((n) => (
+            <option key={(n.scope ?? '') + n.name} value={n.name} />
+          ))}
+        </datalist>
         <span className="sheet-fx" aria-hidden="true">
           fx
         </span>
@@ -1536,14 +2399,49 @@ function SheetGrid({
           value={formulaText}
           readOnly={readOnly}
           spellCheck={false}
+          aria-describedby={helpOn ? FORMULA_HELP_ID : undefined}
           onFocus={() => {
             if (!readOnly && !editRef.current) void startEdit();
           }}
-          onChange={(ev) => setDraft(ev.target.value)}
+          onChange={(ev) => {
+            setDraft(ev.target.value);
+            setCaret(ev.target.selectionStart ?? ev.target.value.length);
+          }}
+          onSelect={(ev) => setCaret(ev.currentTarget.selectionStart ?? 0)}
           onKeyDown={editorKeys}
           onBlur={(ev) => editorBlur(ev, 'cell')}
         />
-      </div>
+      </OfficeToolbar>
+      <FormatBar
+        state={fmt}
+        actions={actions}
+        readOnly={readOnly}
+        hasFilter={!!geo.filter}
+        onFind={() => setFindOpen((o) => ({ replace: false, n: (o?.n ?? 0) + 1 }))}
+        focusGrid={focusGrid}
+        pivots={objects.pivotFlags}
+      />
+      {edit && (
+        <FormulaHelp
+          text={edit.value}
+          caret={caret}
+          lang={lang()}
+          functions={functions?.index ?? null}
+        />
+      )}
+      {findOpen && (
+        <FindBar
+          key={findOpen.n}
+          find={find}
+          readOnly={readOnly}
+          focusReplace={findOpen.replace}
+          wholeWordLabel={t('office.sheet.matchEntireCell')}
+          onClose={() => {
+            setFindOpen(null);
+            focusGrid();
+          }}
+        />
+      )}
       <div className="sheet-body">
         <div
           ref={gridRef}
@@ -1552,11 +2450,14 @@ function SheetGrid({
           aria-roledescription={t('office.sheet.grid')}
           aria-label={fileName}
           tabIndex={0}
+          aria-describedby={extras.describedBy}
           onScroll={onScroll}
           onKeyDown={onKeyDown}
           onMouseDown={onMouseDown}
           onDoubleClick={onDoubleClick}
           onContextMenu={onContextMenu}
+          onMouseMove={onMouseMoveGrid}
+          onMouseLeave={() => extras.setHover(null)}
           onCopy={(e) => copySel(e, false)}
           onCut={(e) => copySel(e, true)}
           onPaste={(e) => {
@@ -1582,17 +2483,33 @@ function SheetGrid({
             aria-label={t('office.sheet.cellEditor', { ref: refOf(edit.r, edit.c) })}
             value={edit.value}
             spellCheck={false}
+            aria-describedby={helpOn ? FORMULA_HELP_ID : undefined}
             style={{
               left: box.x,
               top: box.y,
               minWidth: box.w,
               height: box.h,
             }}
-            onChange={(ev) => setDraft(ev.target.value)}
+            onChange={(ev) => {
+              setDraft(ev.target.value);
+              setCaret(ev.target.selectionStart ?? ev.target.value.length);
+            }}
+            onSelect={(ev) => setCaret(ev.currentTarget.selectionStart ?? 0)}
             onKeyDown={editorKeys}
             onBlur={(ev) => editorBlur(ev, 'bar')}
           />
         )}
+        {extras.overlays}
+        {objects.layer}
+        {objects.badges}
+        {guide && (
+          <div
+            className={'sheet-guide ' + guide.axis}
+            aria-hidden="true"
+            style={guide.axis === 'col' ? { left: guide.at } : { top: guide.at }}
+          />
+        )}
+        {objects.pane}
       </div>
       {error && (
         <div className="banner sheet-error" role="alert">
@@ -1608,10 +2525,32 @@ function SheetGrid({
               key={s.name}
               role="tab"
               aria-selected={s.name === active}
-              className={`sheet-tab${s.name === active ? ' active' : ''}`}
+              draggable={!readOnly}
+              className={`sheet-tab${s.name === active ? ' active' : ''}${cssColor(s.tabColor) ? ' colored' : ''}${
+                dragTab?.over === s.name && dragTab.name !== s.name ? ' drop-target' : ''
+              }`}
+              style={cssColor(s.tabColor) ? { borderBottomColor: cssColor(s.tabColor) } : undefined}
               onClick={() => s.name !== active && void activate(s.name, active)}
               onDoubleClick={() => void renameSheet(s.name)}
               onContextMenu={(e) => tabMenu(e, s.name)}
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', s.name);
+                e.dataTransfer.effectAllowed = 'move';
+                setDragTab({ name: s.name, over: null });
+              }}
+              onDragOver={(e) => {
+                if (!dragTab) return;
+                e.preventDefault();
+                if (dragTab.over !== s.name) setDragTab({ ...dragTab, over: s.name });
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const from = dragTab?.name ?? e.dataTransfer.getData('text/plain');
+                setDragTab(null);
+                const to = sheetsRef.current.findIndex((x) => x.name === s.name);
+                if (from && to >= 0 && from !== s.name) void actions.moveSheet(from, to);
+              }}
+              onDragEnd={() => setDragTab(null)}
             >
               {s.name}
             </button>
@@ -1625,11 +2564,153 @@ function SheetGrid({
         >
           <Icon name="plus" size={16} />
         </button>
+        {sheets.some((s) => s.hidden && !s.veryHidden) && (
+          <button
+            className="sheet-hidden-sheets"
+            disabled={readOnly}
+            title={t('commands.sheet_unhide_sheet')}
+            onClick={() => void actions.unhideSheet()}
+          >
+            {t('office.sheet.hiddenSheets', {
+              count: sheets.filter((s) => s.hidden && !s.veryHidden).length,
+            })}
+          </button>
+        )}
         {warn && <span className="sheet-warn">{warn}</span>}
+        <div className="sheet-status" role="group" aria-label={t('office.sheet.view')}>
+          <button
+            className="sheet-show-formulas"
+            aria-label={t('commands.sheet_show_formulas')}
+            aria-pressed={showFormulas}
+            title={t('commands.sheet_show_formulas')}
+            onClick={() => toggleFormulas()}
+          >
+            fx
+          </button>
+          <button
+            className="icon-button"
+            aria-label={t('commands.sheet_zoom_out')}
+            title={t('commands.sheet_zoom_out')}
+            disabled={zoom <= ZOOM_MIN}
+            onClick={() => setZoom(zoom - ZOOM_STEP)}
+          >
+            <Icon name="zoomOut" size={16} />
+          </button>
+          <input
+            type="range"
+            className="sheet-zoom"
+            aria-label={t('office.sheet.zoom')}
+            min={ZOOM_MIN * 100}
+            max={ZOOM_MAX * 100}
+            step={10}
+            value={Math.round(zoom * 100)}
+            onChange={(e) => setZoom(Number(e.target.value) / 100)}
+          />
+          <button
+            className="icon-button"
+            aria-label={t('commands.sheet_zoom_in')}
+            title={t('commands.sheet_zoom_in')}
+            disabled={zoom >= ZOOM_MAX}
+            onClick={() => setZoom(zoom + ZOOM_STEP)}
+          >
+            <Icon name="zoomIn" size={16} />
+          </button>
+          <button
+            className="sheet-zoom-value"
+            title={t('commands.sheet_zoom_reset')}
+            onClick={() => setZoom(1)}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        </div>
       </div>
       <div className="sr-only" role="status" aria-live="polite">
         {refOf(sel.ar, sel.ac)}: {detail?.text ?? ''}
       </div>
+      {dialogState?.kind === 'format' && (
+        <FormatCellsDialog
+          state={fmt}
+          lang={lang()}
+          onClose={closeDialog}
+          onApply={(p, b) => {
+            closeDialog();
+            void applyFormat(p, b);
+          }}
+        />
+      )}
+      {dialogState?.kind === 'sort' && (
+        <SortDialog
+          range={dialogState.range}
+          hasHeader={dialogState.hasHeader}
+          headerText={(c) => headerText(c, dialogState.range.r1)}
+          onClose={closeDialog}
+          onApply={(c) => {
+            const range = dialogState.range;
+            closeDialog();
+            void applySort(range, c);
+          }}
+        />
+      )}
+      {dialogState?.kind === 'duplicates' && (
+        <DuplicatesDialog
+          range={dialogState.range}
+          hasHeader={dialogState.hasHeader}
+          headerText={(c) => headerText(c, dialogState.range.r1)}
+          onClose={closeDialog}
+          onApply={(h, cols) => {
+            const range = dialogState.range;
+            closeDialog();
+            void applyDuplicates(range, h, cols);
+          }}
+        />
+      )}
+      {dialogState?.kind === 'function' && (
+        <FunctionDialog
+          functions={functions?.list ?? null}
+          error={functionsError}
+          lang={lang()}
+          onClose={closeDialog}
+          onPick={insertFunction}
+        />
+      )}
+      {dialogState?.kind === 'conditions' && geo.filter && (
+        <ConditionsDialog
+          columnLabel={columnLabelOf(dialogState.col)}
+          criterion={geo.filter.columns?.find((c) => c.col === dialogState.col)}
+          onClose={closeDialog}
+          onApply={(conds, and) => {
+            const col = dialogState.col;
+            closeDialog();
+            void applyConditions(col, conds, and);
+          }}
+        />
+      )}
+      {filterMenu && geo.filter && (
+        <FilterMenu
+          sid={sid}
+          sheet={active}
+          filter={geo.filter}
+          col={filterMenu.col}
+          columnLabel={columnLabelOf(filterMenu.col)}
+          x={filterMenu.x}
+          y={filterMenu.y}
+          readOnly={readOnly}
+          onApply={async (ops) => {
+            await runPatch(ops);
+          }}
+          onConditions={() => {
+            const col = filterMenu.col;
+            setFilterMenu(null);
+            setDialogState({ kind: 'conditions', col });
+          }}
+          onClose={() => {
+            setFilterMenu(null);
+            focusGrid();
+          }}
+        />
+      )}
+      {extras.dialogs}
+      {objects.dialogs}
       {menu && (
         <ContextMenu
           x={menu.x}

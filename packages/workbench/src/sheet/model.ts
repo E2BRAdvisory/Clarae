@@ -125,23 +125,124 @@ export interface Geometry {
   merges: Merges;
   frozenRows: number;
   frozenCols: number;
+  /** Hidden rows and columns (their size is 0): the headers mark where they are. */
+  hiddenRows: ReadonlySet<number>;
+  hiddenCols: ReadonlySet<number>;
+  /** The auto filter of the sheet (the first row of its range holds the buttons). */
+  filter: SheetModel.FilterInfo | null;
+  /** 1 is 100%: every size of the grid (not the headers) is multiplied by it. */
+  zoom: number;
 }
+
+export const ZOOM_MIN = 0.5;
+export const ZOOM_MAX = 2;
+export const ZOOM_STEP = 0.1;
+
+/** A zoom factor kept inside its limits and on a whole percent. */
+export const clampZoom = (z: number): number =>
+  Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)) * 100) / 100;
 
 /** The data of Layout without the generated class's helper, so a plain object is accepted. */
 export type LayoutData = Omit<SheetModel.Layout, 'convertValues'>;
 
-export function geometryOf(l: LayoutData | null): Geometry {
-  const defCol = colPx(l?.defaultColWidth || 8.43);
-  const defRow = rowPx(l?.defaultRowHeight || 15);
-  const cols = (l?.cols ?? []).map((s) => ({ i: s.i, px: s.hidden ? 0 : colPx(s.size) }));
-  const rows = (l?.rows ?? []).map((s) => ({ i: s.i, px: s.hidden ? 0 : rowPx(s.size) }));
+export function geometryOf(l: LayoutData | null, zoom = 1): Geometry {
+  const z = clampZoom(zoom);
+  const defCol = Math.round(colPx(l?.defaultColWidth || 8.43) * z);
+  const defRow = Math.round(rowPx(l?.defaultRowHeight || 15) * z);
+  const cols = (l?.cols ?? []).map((s) => ({
+    i: s.i,
+    px: s.hidden ? 0 : Math.round(colPx(s.size) * z),
+  }));
+  const rows = (l?.rows ?? []).map((s) => ({
+    i: s.i,
+    px: s.hidden ? 0 : Math.round(rowPx(s.size) * z),
+  }));
   return {
     cols: new Axis(defCol, cols),
     rows: new Axis(defRow, rows),
     merges: new Merges((l?.merges ?? []).map(rectOf)),
     frozenRows: l?.frozenRows ?? 0,
     frozenCols: l?.frozenCols ?? 0,
+    hiddenRows: new Set((l?.rows ?? []).filter((s) => s.hidden).map((s) => s.i)),
+    hiddenCols: new Set((l?.cols ?? []).filter((s) => s.hidden).map((s) => s.i)),
+    filter: l?.filter ?? null,
+    zoom: z,
   };
+}
+
+/** A pixel size of the grid back to the engine's unit: characters for a column, points for a row. */
+export const pxToChars = (px: number, zoom: number): number =>
+  Math.max(0.5, Math.round(((px / zoom - 5) / 7) * 100) / 100);
+export const pxToPoints = (px: number, zoom: number): number =>
+  Math.max(1, Math.round(((px / zoom) * 72 * 100) / 96) / 100);
+
+/** The nearest line before `i` that is not hidden (-1 when there is none). */
+function visibleBefore(axis: Axis, i: number): number {
+  let j = i - 1;
+  while (j >= 0 && axis.size(j) === 0) j--;
+  return j;
+}
+
+/** How near (px) the pointer must be to the edge of a header to grab it. */
+export const RESIZE_GRAB = 4;
+
+/**
+ * The header edge under a pointer position (in the viewport, the corner included): the column or the
+ * row that ends there, so that dragging it resizes that line. Hidden lines have no edge of their own.
+ */
+export function resizeEdgeAt(
+  g: Geometry,
+  scroll: { left: number; top: number },
+  x: number,
+  y: number,
+): { axis: 'col' | 'row'; index: number } | null {
+  const near = (edge: number, pos: number): boolean => Math.abs(pos - edge) <= RESIZE_GRAB;
+  if (y < HEADER_H && x > HEADER_W - RESIZE_GRAB) {
+    const sx = x - HEADER_W;
+    const fixed = sx < g.cols.offset(g.frozenCols) + RESIZE_GRAB;
+    const rel = fixed ? sx : sx + scroll.left;
+    const i = g.cols.indexAt(rel, MAX_COL);
+    // the edge that is closest: the end of column i, or of the visible one before it
+    for (const c of [i, visibleBefore(g.cols, i)]) {
+      if (c < 0 || g.cols.size(c) === 0) continue;
+      const end = g.cols.offset(c) + g.cols.size(c);
+      if (near(end, rel)) return { axis: 'col', index: c };
+    }
+  }
+  if (x < HEADER_W && y > HEADER_H - RESIZE_GRAB) {
+    const sy = y - HEADER_H;
+    const fixed = sy < g.rows.offset(g.frozenRows) + RESIZE_GRAB;
+    const rel = fixed ? sy : sy + scroll.top;
+    const i = g.rows.indexAt(rel, MAX_ROW);
+    for (const r of [i, visibleBefore(g.rows, i)]) {
+      if (r < 0 || g.rows.size(r) === 0) continue;
+      const end = g.rows.offset(r) + g.rows.size(r);
+      if (near(end, rel)) return { axis: 'row', index: r };
+    }
+  }
+  return null;
+}
+
+/** The side of a filter button, in px (it sits at the right edge of a cell of the header row). */
+export const FILTER_BTN = 16;
+
+/** The columns of the auto filter that have a button, and which of them filter something. */
+export function filterButtons(
+  f: SheetModel.FilterInfo | null | undefined,
+): { row: number; cols: { col: number; active: boolean; unsupported: boolean }[] } | null {
+  if (!f) return null;
+  const hidden = new Set<number>();
+  const crit = new Map<number, SheetModel.FilterCriterion>();
+  for (const c of f.columns ?? []) {
+    crit.set(c.col, c);
+    if (c.hiddenButton) hidden.add(c.col);
+  }
+  const cols: { col: number; active: boolean; unsupported: boolean }[] = [];
+  for (let c = f.range.c1; c <= f.range.c2; c++) {
+    if (hidden.has(c)) continue;
+    cols.push({ col: c, active: !!crit.get(c)?.active, unsupported: !!crit.get(c)?.unsupported });
+  }
+  return { row: f.range.r1, cols };
 }
 
 /** The selection: where it started (the active cell) and where it reaches now. */
@@ -283,6 +384,53 @@ export function parseRef(text: string): { r: number; c: number } | null {
   const r = Number(m[2]);
   if (c < 1 || c - 1 > MAX_COL || r < 1 || r - 1 > MAX_ROW) return null;
   return { r: r - 1, c: c - 1 };
+}
+
+/** Reads a column letter group ("AB") as a 0-based index; null when out of the grid. */
+const colIndex = (letters: string): number | null => {
+  let c = 0;
+  for (const ch of letters.toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
+  return c >= 1 && c - 1 <= MAX_COL ? c - 1 : null;
+};
+
+/**
+ * Parses what a reference box or a rule's "applies to" field holds: "B3", "$A$1:$C$9", "A:C" (whole
+ * columns) or "2:5" (whole rows). Null when it is none of these.
+ */
+export function parseRange(text: string): Rect | null {
+  const t = text.trim().replace(/\$/g, '');
+  const one = parseRef(t);
+  if (one) return { r1: one.r, c1: one.c, r2: one.r, c2: one.c };
+  const cols = /^([A-Za-z]{1,3}):([A-Za-z]{1,3})$/.exec(t);
+  if (cols) {
+    const a = colIndex(cols[1] ?? '');
+    const b = colIndex(cols[2] ?? '');
+    return a === null || b === null
+      ? null
+      : { r1: 0, c1: Math.min(a, b), r2: MAX_ROW, c2: Math.max(a, b) };
+  }
+  const rows = /^(\d{1,7}):(\d{1,7})$/.exec(t);
+  if (rows) {
+    const a = Number(rows[1]) - 1;
+    const b = Number(rows[2]) - 1;
+    return a < 0 || b < 0 || a > MAX_ROW || b > MAX_ROW
+      ? null
+      : { r1: Math.min(a, b), c1: 0, r2: Math.max(a, b), c2: MAX_COL };
+  }
+  const box = /^([A-Za-z]{1,3}\d{1,7}):([A-Za-z]{1,3}\d{1,7})$/.exec(t);
+  if (box) {
+    const a = parseRef(box[1] ?? '');
+    const b = parseRef(box[2] ?? '');
+    return a && b
+      ? {
+          r1: Math.min(a.r, b.r),
+          c1: Math.min(a.c, b.c),
+          r2: Math.max(a.r, b.r),
+          c2: Math.max(a.c, b.c),
+        }
+      : null;
+  }
+  return null;
 }
 
 /** Tab-separated text for the clipboard; a field with a tab, a line break or a quote is quoted. */

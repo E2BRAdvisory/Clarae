@@ -1,6 +1,7 @@
 // The cells of a sheet the view holds (ADR-0075): a window of the sheet around the viewport, the table
 // of resolved styles and the requests that fill them. The engine owns the data; this is only what is
 // needed to draw, so memory stays bounded however big the sheet is.
+import { InFlight } from '../office/useEngineSession';
 import { api } from '../app/api';
 import type { SheetModel } from '../app/api';
 import { MAX_COL, cellKey, covers, type Rect } from './model';
@@ -8,7 +9,7 @@ import { MAX_COL, cellKey, covers, type Rect } from './model';
 type Cell = SheetModel.RenderCell;
 
 /** A cell the engine reports empty is not kept. */
-const isBlank = (c: Cell): boolean => !c.t && !c.s && !c.f;
+const isBlank = (c: Cell): boolean => !c.t && !c.s && !c.f && !c.cf && !c.note && !c.dropdown;
 
 export class CellCache {
   readonly cells = new Map<number, Cell>();
@@ -18,6 +19,8 @@ export class CellCache {
   private chain: Promise<unknown> = Promise.resolve();
   /** Bumped by every change from outside the cache, so a slower answer is dropped. */
   epoch = 0;
+  /** "Show formulas": the cells that have a formula carry its text instead of their value. */
+  private formulas = false;
 
   constructor(
     private readonly sid: string,
@@ -37,7 +40,27 @@ export class CellCache {
   /** The window Apply, Undo and Redo report changes for: the main rectangle. */
   window(): SheetModel.Window | null {
     const w = this.loaded[0];
-    return w ? { sheet: this.sheet, r1: w.r1, c1: w.c1, r2: w.r2, c2: w.c2 } : null;
+    return w
+      ? {
+          sheet: this.sheet,
+          r1: w.r1,
+          c1: w.c1,
+          r2: w.r2,
+          c2: w.c2,
+          ...(this.formulas ? { formulas: true } : {}),
+        }
+      : null;
+  }
+
+  /** Shows the formulas (or the values again); the cells are fetched anew. */
+  showFormulas(on: boolean): void {
+    if (on === this.formulas) return;
+    this.formulas = on;
+    this.clear();
+  }
+
+  get formulasShown(): boolean {
+    return this.formulas;
   }
 
   invalidate(): void {
@@ -56,7 +79,10 @@ export class CellCache {
     // Go answers an empty range with null (a nil slice), not []: an empty sheet is a normal answer.
     const answers = await Promise.all(
       rects.map(
-        async (r) => (await api.sheet.query(this.sid, this.sheet, r.r1, r.c1, r.r2, r.c2)) ?? [],
+        async (r) =>
+          (await (this.formulas
+            ? api.sheet.queryFormulas(this.sid, this.sheet, r.r1, r.c1, r.r2, r.c2, true)
+            : api.sheet.query(this.sid, this.sheet, r.r1, r.c1, r.r2, r.c2))) ?? [],
       ),
     );
     await this.syncStyles(answers.flat());
@@ -112,21 +138,24 @@ export class CellCache {
 }
 
 // What a session still has to finish when its tab closes (commands sent, a cell being typed).
-const inflight = new Map<string, Set<Promise<unknown>>>();
+const inflight = new Map<string, InFlight>();
 const drafts = new Map<string, () => Promise<void>>();
 
 /** Registers a command in flight for a session; resolves with it. */
 export function trackOp<T>(sid: string, p: Promise<T>): Promise<T> {
   let set = inflight.get(sid);
-  if (!set) inflight.set(sid, (set = new Set()));
-  const s = set;
-  const done = p.then(
-    () => undefined,
-    () => undefined,
-  );
-  s.add(done);
-  void done.then(() => s.delete(done));
-  return p;
+  if (!set) inflight.set(sid, (set = new InFlight()));
+  return set.track(p);
+}
+
+/** Whether a command of the session is still waiting for its answer. */
+export function hasOpsInFlight(sid: string): boolean {
+  return (inflight.get(sid)?.size ?? 0) > 0;
+}
+
+/** Resolves when the commands in flight of the session have been answered. */
+export async function opsSettled(sid: string): Promise<void> {
+  await inflight.get(sid)?.idle();
 }
 
 /** The view registers how to commit the cell being typed when its tab closes. */
@@ -143,10 +172,7 @@ export async function settleSession(sid: string, commitDraft: boolean): Promise<
     await draft();
     worked = true;
   }
-  while ((inflight.get(sid)?.size ?? 0) > 0) {
-    worked = true;
-    await Promise.all([...(inflight.get(sid) ?? [])]);
-  }
+  if (await inflight.get(sid)?.idle()) worked = true;
   inflight.delete(sid);
   return worked;
 }
