@@ -4,28 +4,16 @@
 // vault file and opens in a tab. Spread into the registry (commands/registry.ts); titles are
 // "commands.<id>" with ':' and '-' mapped to '_'.
 import i18next from 'i18next';
-import { Feature } from '@clarae/api-client/features';
 import { api } from '../app/api';
 import { invalidateVault, uniqueName } from '../app/actions';
 import { targetDir } from '../app/targetFolder';
 import type { Command } from '../commands/registry';
-import { featureOn, useManaged } from '../state/managed';
 import { useAppStore } from '../state/store';
 import { infoOf, useSync } from '../state/sync';
 import { dialog } from '../ui/dialogs';
 import { decodeBase64 } from '../util/base64';
-
-/** The kinds of OfficeAPI.Blank, with the flag that turns each on. */
-export type OfficeKind = 'sheet' | 'textdoc' | 'deck' | 'cad';
-
-const FLAG: Record<OfficeKind, Feature> = {
-  sheet: Feature.Sheets,
-  textdoc: Feature.Documents,
-  deck: Feature.Decks,
-  cad: Feature.Cad,
-};
-
-const flagOn = (name: Feature): boolean => featureOn(useManaged.getState().features, name);
+import { OFFICE_PARITY, officeFlagOn } from './flags';
+import type { OfficeKind } from './types';
 const canWrite = (): boolean => {
   const v = useAppStore.getState().vault;
   return v !== null && !infoOf(useSync.getState(), v.id).readOnly;
@@ -70,22 +58,18 @@ async function guard(p: Promise<unknown>): Promise<void> {
   }
 }
 
-const command = (
-  kind: OfficeKind,
-  id: string,
-  feature: 'sheets.edit' | 'documents.edit' | 'decks.edit' | 'cad.edit',
-): Command => ({
+const command = (kind: OfficeKind, id: string): Command => ({
   id,
   group: 'file',
-  feature,
+  feature: OFFICE_PARITY[kind],
   defaults: [],
-  enabled: () => canWrite() && flagOn(FLAG[kind]),
+  enabled: () => canWrite() && officeFlagOn(kind),
   run: () => guard(newOffice(kind)),
 });
 
 export const officeCommands: Command[] = [
-  command('sheet', 'sheet:new', 'sheets.edit'),
-  command('textdoc', 'textdoc:new', 'documents.edit'),
-  command('deck', 'deck:new', 'decks.edit'),
-  command('cad', 'cad:new', 'cad.edit'),
+  command('sheet', 'sheet:new'),
+  command('textdoc', 'textdoc:new'),
+  command('deck', 'deck:new'),
+  command('cad', 'cad:new'),
 ];

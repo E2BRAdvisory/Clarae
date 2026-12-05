@@ -8,9 +8,9 @@ import { useAppStore } from '../state/store';
 import { dialog } from '../ui/dialogs';
 import { encodeBase64 } from '../util/base64';
 import { activeTab } from '../workspace/layout';
-import type { OfficeKind } from './commands';
+import type { OfficeKind } from './types';
 
-export type ExportAction = 'csv' | 'pdf' | 'md' | 'svg';
+export type ExportAction = 'csv' | 'pdf' | 'md' | 'svg' | 'html' | 'png';
 
 export interface OfficeExporter {
   kind: OfficeKind;
@@ -56,6 +56,25 @@ export function activeExporter(kind: OfficeKind): OfficeExporter | undefined {
   for (let i = views.length - 1; i >= 0; i--)
     if (views[i]!.path === path && views[i]!.kind === kind) return views[i];
   return undefined;
+}
+
+/**
+ * Asks where to save (native dialog) a picture of a document (PNG, given as base64) and says where it
+ * went; cancelling the dialog is not an error. The name is the document's, without its extension.
+ */
+export async function savePictureExport(
+  vaultId: string,
+  path: string,
+  base64: string,
+  suffix = '',
+): Promise<void> {
+  const name = (path.split('/').pop() ?? path).replace(/\.[^./]+$/, '') + suffix;
+  const res = await api.exporter.saveFile(vaultId, name, 'image/png', base64);
+  if (res.cancelled) return;
+  await dialog.alert(
+    i18next.t('office.export.title'),
+    i18next.t('office.export.done', { path: res.path }),
+  );
 }
 
 /**

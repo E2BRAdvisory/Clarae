@@ -1,7 +1,7 @@
 // The exporters of the four office views, on the live model each one reads.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../app/api';
-import { cadExporter } from '../cad/exporter';
+import { cadExporter, printPlot } from '../cad/exporter';
 import { deckExporter, deckPrintCss } from '../deck/exporter';
 import { MediaCache } from '../deck/media';
 import { testDeck } from '../deck/testFixtures';
@@ -52,12 +52,112 @@ describe('the sheet exporter', () => {
     expect(mock.fileExports.at(-1)!.name).toBe('Budget - Q1');
   });
 
-  it('prints the same cells as a table', async () => {
-    vi.spyOn(api.sheet, 'exportCSV').mockResolvedValue('Name,Qty\nnut,3\n');
+  it('prints the used cells as a table with their formats, not from the CSV', async () => {
+    const csv = vi.spyOn(api.sheet, 'exportCSV');
+    vi.spyOn(api.sheet, 'info').mockResolvedValue({
+      sheets: [{ name: 'Q1', rows: 2, cols: 2, frozenRows: 1, frozenCols: 0 }],
+    } as never);
+    vi.spyOn(api.sheet, 'layout').mockResolvedValue({
+      defaultColWidth: 8.43,
+      defaultRowHeight: 15,
+      frozenRows: 1,
+      frozenCols: 0,
+    });
+    vi.spyOn(api.sheet, 'query').mockResolvedValue([
+      { r: 0, c: 0, t: 'Name', s: 1 },
+      { r: 0, c: 1, t: 'Qty', s: 1 },
+      { r: 1, c: 0, t: 'nut', k: 's' },
+      { r: 1, c: 1, t: '3', k: 'n' },
+    ] as never);
+    vi.spyOn(api.sheet, 'styles').mockResolvedValue([{}, { bold: true, fill: 'FFFF00' }] as never);
     await make().run('pdf');
     expect(mock.prints).toBe(1);
-    expect(layer()?.querySelectorAll('thead th')).toHaveLength(2);
+    expect(csv).not.toHaveBeenCalled();
+    // the frozen row is the header; the bold style and the fill are the file's own
+    const heads = layer()?.querySelectorAll<HTMLElement>('thead td');
+    expect(heads).toHaveLength(2);
+    expect(heads?.[0]?.style.fontWeight).toBe('700');
+    expect(heads?.[0]?.style.backgroundColor).not.toBe('');
     expect(layer()?.querySelector('tbody td')?.textContent).toBe('nut');
+    expect(layer()?.querySelectorAll<HTMLElement>('tbody td')[1]?.style.textAlign).toBe('right');
+  });
+
+  it('prints the charts of the sheet below its table, sized as on the grid and with no markup from the file', async () => {
+    vi.spyOn(api.sheet, 'info').mockResolvedValue({
+      sheets: [{ name: 'Q1', rows: 1, cols: 1, frozenRows: 0, frozenCols: 0 }],
+    } as never);
+    vi.spyOn(api.sheet, 'layout').mockResolvedValue({
+      defaultColWidth: 8.43,
+      defaultRowHeight: 15,
+      frozenRows: 0,
+      frozenCols: 0,
+    });
+    vi.spyOn(api.sheet, 'query').mockResolvedValue([{ r: 0, c: 0, t: 'x', k: 's' }] as never);
+    vi.spyOn(api.sheet, 'styles').mockResolvedValue([{}] as never);
+    const chart = {
+      format: 'c',
+      kind: 'column',
+      drawn: true,
+      editable: true,
+      plotVisOnly: true,
+      title: '<script>alert(1)</script>Sales',
+      plots: [
+        {
+          type: 'bar',
+          dir: 'col',
+          grouping: 'clustered',
+          axisIds: [1, 2],
+          series: [{ idx: 0, order: 0, name: 'A', val: { kind: 'num', num: [1, 2] } }],
+        },
+      ],
+      axes: [
+        { id: 1, kind: 'cat', pos: 'b' },
+        { id: 2, kind: 'val', pos: 'l' },
+      ],
+    };
+    const anchor = {
+      kind: 'oneCell',
+      from: { col: 2, row: 3 },
+      ext: { cx: 9525 * 400, cy: 9525 * 250 },
+    };
+    vi.spyOn(api.sheet, 'charts').mockResolvedValue([
+      { id: 'c1', sheet: 'Q1', anchor, chart },
+      { id: 'c2', sheet: 'Other', anchor, chart },
+      { id: 'c3', sheet: 'Q1', anchor, error: 'unreadable' },
+    ] as never);
+    await make().run('pdf');
+    const blocks = layer()?.querySelectorAll('.sheet-print-chart');
+    expect(blocks).toHaveLength(1);
+    const svg = blocks?.[0]?.querySelector('svg');
+    expect(svg?.getAttribute('width')).toBe('400');
+    expect(svg?.getAttribute('height')).toBe('250');
+    expect(layer()?.querySelector('script')).toBeNull();
+    expect(svg?.textContent).toContain('Sales');
+    // after the table, and in the colors of paper
+    expect(
+      layer()
+        ?.querySelector('table')
+        ?.compareDocumentPosition(blocks?.[0] as Node),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(svg?.querySelector('rect[fill="#ffffff"]')).not.toBeNull();
+  });
+
+  it('prints the table alone when the engine cannot list the charts', async () => {
+    vi.spyOn(api.sheet, 'info').mockResolvedValue({
+      sheets: [{ name: 'Q1', rows: 1, cols: 1, frozenRows: 0, frozenCols: 0 }],
+    } as never);
+    vi.spyOn(api.sheet, 'layout').mockResolvedValue({
+      defaultColWidth: 8.43,
+      defaultRowHeight: 15,
+      frozenRows: 0,
+      frozenCols: 0,
+    });
+    vi.spyOn(api.sheet, 'query').mockResolvedValue([{ r: 0, c: 0, t: 'x', k: 's' }] as never);
+    vi.spyOn(api.sheet, 'styles').mockResolvedValue([{}] as never);
+    vi.spyOn(api.sheet, 'charts').mockRejectedValue(new Error('no'));
+    await make().run('pdf');
+    expect(layer()?.querySelector('table')).not.toBeNull();
+    expect(layer()?.querySelector('.sheet-print-chart')).toBeNull();
   });
 
   it('lets an engine error reach the command', async () => {
@@ -95,6 +195,35 @@ describe('the technical drawing exporter', () => {
     expect(mock.prints).toBe(1);
     expect(layer()?.querySelector('.cad-print svg rect')).not.toBeNull();
     expect(layer()?.querySelector('script')).toBeNull();
+  });
+
+  it('asks for the plot dialog instead of printing the model when the view has one', async () => {
+    const exportSVG = vi.spyOn(api.cad, 'exportSVG').mockResolvedValue(svg);
+    const openPlot = vi.fn();
+    await cadExporter({
+      vaultId: 'v',
+      path: 'Plans/House.dxf',
+      sid: 'c1',
+      settled: () => Promise.resolve(),
+      openPlot,
+    }).run('pdf');
+    expect(openPlot).toHaveBeenCalledTimes(1);
+    expect(exportSVG).not.toHaveBeenCalled();
+    expect(mock.prints).toBe(0);
+  });
+
+  it('prints a plot on a page of the size it declares, with no script in the layer', async () => {
+    await printPlot(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210"><rect width="100" height="100"/><script>alert(1)</script></svg>',
+    );
+    expect(mock.prints).toBe(1);
+    expect(layer()?.querySelector('.cad-print svg rect')).not.toBeNull();
+    expect(layer()?.querySelector('script')).toBeNull();
+    expect(layer()?.querySelector('.cad-print svg')?.getAttribute('width')).toBe('297mm');
+    expect(document.getElementById('clarae-print-style')?.textContent).toContain(
+      '@page { size: 297mm 210mm; margin: 0; }',
+    );
+    await expect(printPlot('<svg width="10" height="10"></svg>')).rejects.toThrow('millimetres');
   });
 
   it('exports even when a queued command failed', async () => {

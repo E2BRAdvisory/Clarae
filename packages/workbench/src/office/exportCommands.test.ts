@@ -40,13 +40,14 @@ const CASES: [string, OfficeExporter['kind'], string, string, string][] = [
   ['deck:export-pdf', 'deck', 'pdf', 'decks', 'decks.edit'],
   ['cad:export-svg', 'cad', 'svg', 'cad', 'cad.edit'],
   ['cad:export-pdf', 'cad', 'pdf', 'cad', 'cad.edit'],
+  ['cad:export-png', 'cad', 'png', 'cad', 'cad.edit'],
 ];
 
 const exporter = (
   kind: OfficeExporter['kind'],
   path: string,
   run: OfficeExporter['run'] = () => Promise.resolve(),
-): OfficeExporter => ({ kind, path, actions: ['csv', 'pdf', 'md', 'svg'], run });
+): OfficeExporter => ({ kind, path, actions: ['csv', 'pdf', 'md', 'svg', 'png'], run });
 const register = (e: OfficeExporter): void => {
   offs.push(registerExporter(e));
 };

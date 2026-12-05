@@ -1,0 +1,213 @@
+/* The parts shared by the office editors (office/ui). Tokens only: no colour, size or font of its own,
+   so the light and dark themes and the contrast checks of styles/tokens.css apply. The editors keep
+   their own classes for their toolbars (the classes below add to them, never replace them). */
+.office-tool[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.office-tool:disabled {
+  opacity: 0.4;
+}
+.office-color {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.office-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+  font-size: 12px;
+}
+.office-find-input {
+  min-width: 160px;
+}
+.office-find-toggle[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.office-find-status {
+  min-width: 80px;
+  color: var(--text-muted);
+}
+.office-popover {
+  position: relative;
+  display: inline-flex;
+}
+.office-popover-panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+  margin-top: 2px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  box-shadow: 0 6px 20px var(--bg-active);
+}
+/* the side pane the editors share (comments, revisions) */
+.office-pane {
+  flex: 0 0 280px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+.office-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.office-pane-head h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.office-pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.office-pane-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+}
+.office-pane-empty {
+  padding: 10px;
+  font-size: 12px;
+}
+.office-thread {
+  margin-bottom: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.office-thread[aria-current='true'] {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.office-thread-done {
+  opacity: 0.7;
+}
+.office-thread-go {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.office-comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+}
+.office-comment-date {
+  font-size: 11px;
+}
+.office-comment-text {
+  margin: 2px 0 6px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.office-comment-reply {
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+.office-comment-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.office-comment-row .office-comment {
+  flex: 1;
+  min-width: 0;
+}
+.office-comment-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.office-comment-done {
+  margin: 0 0 4px;
+  font-size: 11px;
+}
+.office-thread-actions,
+.office-comment-composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.office-comment-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.office-comment-composer textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+/* The chip of a theme color button: the color the thing has now */
+.office-theme-chip {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-secondary);
+  vertical-align: middle;
+}
+
+/* The colors of the theme under a color button */
+.office-scheme {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+}
+.office-scheme-row {
+  display: grid;
+  grid-template-columns: repeat(6, 22px);
+  gap: 3px;
+}
+.office-scheme-row button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+.office-scheme-row button[aria-pressed='true'] {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
