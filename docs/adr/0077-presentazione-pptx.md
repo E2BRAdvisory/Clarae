@@ -8,6 +8,8 @@
 | **Devia dallo spec?** | sì, come ADR-0074 (riga nuova di §2.2.1). Serve l'aggiornamento di `Specifications.md` da parte dell'owner.                                                                                                                                                                                            |
 | **Superfici**         | desktop e workbench web (conversione Go in `clarae-office.wasm` sul web); voce `decks.edit`, oggi `missing`                                                                                                                                                                                            |
 
+**Aggiornamento 2026-12-05 (ADR-0081, ADR-0086, ADR-0087, proposte).** Nell'ondata 3 tre voci escono dal perimetro «opaco o sola lettura»: i grafici delle slide si disegnano e si modificano nei dati, con workbook incorporato ([ADR-0081](0081-grafici-e-sparkline.md)); i video e i suoni incorporati si riproducono e si inseriscono ([ADR-0086](0086-media-nelle-presentazioni.md)); il master e i layout si modificano nella vista «Schema diapositiva» ([ADR-0087](0087-master-e-layout-modificabili.md)). Master e layout con costrutti che la patch non sa riscrivere restano in sola lettura; i media collegati a un indirizzo restano forme opache. SmartArt resta fuori.
+
 ## Contesto
 
 La presentazione è la terza funzione di slide di Clarae, dopo le slide delle note (ADR-0027) e le presentazioni Marp (ADR-0048). A differenza delle altre due è un **editor visuale** su file PPTX. ADR-0074 tiene il modello nel frontend e vieta la presenter window separata del documento di analisi (A-03).

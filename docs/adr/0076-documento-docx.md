@@ -8,6 +8,8 @@
 | **Devia dallo spec?** | sì, come ADR-0074 (riga nuova di §2.2.1). Serve l'aggiornamento di `Specifications.md` da parte dell'owner.                                                                                    |
 | **Superfici**         | desktop e workbench web (conversione Go in `clarae-office.wasm` sul web); voce `documents.edit`, oggi `missing`                                                                                |
 
+**Aggiornamento 2026-12-05 (ADR-0083, proposta).** L'impaginazione «approssimata» della decisione sull'impaginazione è sostituita dall'impaginatore TypeScript con la mappa delle pagine ([ADR-0083](0083-impaginazione-reale-del-documento.md), M48): anteprima impaginata, PDF, sommario e campi di pagina leggono la stessa mappa; sezioni e «Imposta pagina» sono modificabili e un documento a colonne si modifica in una colonna (non è più in sola lettura per le colonne). Un motore di layout in Go resta scartato. Restano da fare le prove del taglio sulle tre WebView e la modifica delle intestazioni delle sezioni intermedie.
+
 ## Contesto
 
 Fra i quattro editor di ADR-0074, il documento è il più legato all'interazione con il testo: cursore, selezione, IME, controllo ortografico della WebView. Per questo il modello vive nel frontend.

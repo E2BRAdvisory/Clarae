@@ -8,6 +8,8 @@
 | **Devia dallo spec?** | sì, come ADR-0074 (riga nuova di §2.2.1). Serve l'aggiornamento di `Specifications.md` da parte dell'owner.           |
 | **Superfici**         | desktop e workbench web (motore Go in `clarae-office.wasm` sul web); voce `sheets.edit`, oggi `missing`               |
 
+**Aggiornamento 2026-12-05 (ADR-0081, ADR-0082, proposte).** Le voci «grafici modificabili» e «tabelle pivot» di «Da fare dopo la v1» sono state consegnate nell'ondata 3: i grafici si inseriscono e si modificano ([ADR-0081](0081-grafici-e-sparkline.md), M46; le sparkline si leggono e si disegnano, non si creano), le tabelle pivot si leggono, si ricalcolano, si creano e si modificano ([ADR-0082](0082-tabelle-pivot.md), M47). Il perimetro di conservazione di questo ADR vale per tutto il resto. La formattazione condizionale modificabile è di M45 ([ADR-0080](0080-parita-suite-di-riferimento.md)).
+
 ## Contesto
 
 ADR-0074 decide la suite documenti e il suo impianto: formati nativi, motori Go senza accesso ai file, secondo modulo WebAssembly, una sola finestra. Questo ADR fissa il **perimetro v1** del foglio di calcolo: il sottoinsieme di XLSX che si capisce, il motore di calcolo, il protocollo fra core e interfaccia, i limiti e i casi in sola lettura.

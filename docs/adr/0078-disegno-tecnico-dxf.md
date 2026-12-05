@@ -8,6 +8,8 @@
 | **Devia dallo spec?** | sì, come ADR-0074 (riga nuova di §2.2.1). Serve l'aggiornamento di `Specifications.md` da parte dell'owner.           |
 | **Superfici**         | desktop e workbench web (motore Go in `clarae-office.wasm` sul web); voce `cad.edit`, oggi `missing`                  |
 
+**Aggiornamento 2026-12-05 (ADR-0084, ADR-0085, proposte).** Due voci di «Fuori perimetro» e «Da fare dopo la v1» sono state consegnate nell'ondata 3: i layout, i viewport e la stampa in scala dello spazio carta ([ADR-0084](0084-layout-e-stampa-in-scala-cad.md), M49) e i vincoli parametrici, con solutore proprio e dizionario `CLARAE_CONSTRAINTS` ([ADR-0085](0085-vincoli-parametrici-cad.md), M50). I vincoli di Clarae **non interoperano** con quelli di AutoCAD: un disegno con vincoli di AutoCAD si apre e quei vincoli si conservano ma non agiscono. Tratteggi, quote e blocchi modificabili sono di M45 ([ADR-0080](0080-parita-suite-di-riferimento.md)).
+
 ## Contesto
 
 Il disegno tecnico è il quarto editor di ADR-0074. Il DXF è un formato **di testo** a coppie gruppo/valore, pubblicato da Autodesk (_DXF Reference_), e si apre con tutti gli strumenti CAD: per questo è il formato del vault, mentre il DWG (binario, proprietario) resta fuori.
