@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CopyButton } from '../ui/CopyButton';
 import { sameRecoveryKey } from './strength';
 
 interface Props {
@@ -13,17 +14,8 @@ interface Props {
 export function RecoveryKeyStep({ recoveryKey, onConfirmed, confirmLabel }: Props) {
   const { t } = useTranslation();
   const [typed, setTyped] = useState('');
-  const [copied, setCopied] = useState(false);
   const ok = sameRecoveryKey(typed, recoveryKey);
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(recoveryKey);
-      setCopied(true);
-    } catch {
-      /* clipboard unavailable: the key is visible anyway */
-    }
-  };
   const download = () => {
     const url = URL.createObjectURL(
       new Blob([`Clarae notanda recovery key\n\n${recoveryKey}\n`], { type: 'text/plain' }),
@@ -42,7 +34,7 @@ export function RecoveryKeyStep({ recoveryKey, onConfirmed, confirmLabel }: Prop
         {recoveryKey}
       </div>
       <div className="row">
-        <button onClick={() => void copy()}>{copied ? t('sync.copied') : t('sync.copy')}</button>
+        <CopyButton text={recoveryKey} label={t('sync.copy')} copiedLabel={t('sync.copied')} />
         <button onClick={download}>{t('sync.download')}</button>
       </div>
       <p className="warning small">{t('sync.recoveryWarning')}</p>

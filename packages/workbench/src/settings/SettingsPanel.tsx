@@ -23,6 +23,7 @@ import { useImporter } from '../importer/store';
 import { SharingPanel } from '../sharing/SharingPanel';
 import { editorKeyOf, isLocked, useManaged } from '../state/managed';
 import { SyncSection } from './SyncSection';
+import { AgentsSection } from './AgentsSection';
 import { DailySection } from './DailySection';
 import { HotkeysEditor } from './HotkeysEditor';
 import { HistorySettings } from './HistorySettings';
@@ -44,6 +45,7 @@ const SECTIONS: SettingsSection[] = [
   'cloud',
   'sync',
   'sharing',
+  'agents',
   'about',
 ];
 
@@ -422,6 +424,8 @@ export function SettingsPanel() {
         return <DrawingSection />;
       case 'sharing':
         return <SharingPanel />;
+      case 'agents':
+        return can('mcpServer') ? <AgentsSection settings={settings} update={update} /> : null;
       case 'about':
         return (
           <>
@@ -469,7 +473,7 @@ export function SettingsPanel() {
       >
         <nav className="settings-nav" aria-label={t('settings.title')}>
           <h2>{t('settings.title')}</h2>
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => s !== 'agents' || can('mcpServer')).map((s) => (
             <button
               key={s}
               className={section === s ? 'active' : ''}

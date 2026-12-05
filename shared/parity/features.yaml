@@ -1624,6 +1624,32 @@ features:
         - packages/workbench/src/commands/hotkeys.test.ts
         - apps/desktop/frontend/e2e/terminal.spec.ts
 
+  - id: mcp-server
+    title: Server MCP per agenti esterni (Claude Code, Codex, opencode, pi) sui vault consentiti
+    desktop:
+      status: yes
+      note: "server MCP del core Go (ADR-0079, capability mcpServer, flag `features.mcp_server` del profilo): Streamable HTTP con stato su `http://127.0.0.1:<porta>/mcp` (2309 di default, 1024-65535), acceso dalle impostazioni, spento di default, senza autenticazione ma solo sul loopback, con rifiuto di ogni richiesta con `Origin` e di ogni `Host` non locale. Un agente elenca i vault consentiti dall'utente (`AppSettings.mcp.vaults`), ne sceglie uno per sessione e lo legge e lo modifica con le regole dell'interfaccia: `expectedHash`, link riscritti al rename, solo cestino, `.clarae/` e `.trash/` esclusi, vault viewer e vault privati bloccati rifiutati. L'interruttore «sola lettura» toglie i tool di scrittura (`tools/list_changed`). Una porta occupata è uno stato (`mcp-port-in-use`), non un errore; `mcp:status` ne porta lo stato e `vault:paths-renamed` e `vault:path-removed` aggiornano tab e segnalibri dopo le modifiche di un agente. I vault aperti hanno un conteggio dei possessori (`ui`, `mcp:<sessione>`). UI: sezione «Agenti (MCP)» delle impostazioni (interruttore, porta con validazione 1024-65535, stato da `MCPAPI.Status` e `mcp:status`, sola lettura, vault consentiti tra recenti e mount, avviso di assenza di autenticazione, snippet con pulsante «Copia» per Claude Code, Codex, opencode, pi e client solo stdio), bloccata dal flag `features.mcp_server`"
+      capability: mcpServer
+      bindings:
+        - MCPAPI.Status
+    workbench:
+      status: exception
+      reason: una pagina non può aprire una porta locale; il workbench non ha il server MCP e MCPAPI rifiuta ogni chiamata (mcp-unavailable)
+    tests:
+      desktop:
+        - apps/desktop/internal/mcpserver/tools_test.go
+        - apps/desktop/internal/mcpserver/tools_files_test.go
+        - apps/desktop/internal/mcpserver/http_test.go
+        - apps/desktop/internal/mcpserver/kinds_test.go
+        - apps/desktop/internal/app/mcp_test.go
+        - apps/desktop/internal/app/openvault_test.go
+        - apps/desktop/internal/app/capabilities_test.go
+        - packages/workbench/src/settings/agentSnippets.test.ts
+        - packages/workbench/src/settings/AgentsSection.test.tsx
+        - packages/workbench/src/app/pathEffects.test.ts
+        - packages/workbench/src/app/fileChanges.test.ts
+        - apps/desktop/frontend/e2e/mcp-agents.spec.ts
+
   - id: presence
     title: Presenza in tempo reale sui vault condivisi (avatar degli altri utenti e cursori)
     desktop:

@@ -169,6 +169,8 @@ export function applyVaultChanges(qc: QueryClient, batch: VaultChangeBatch): voi
 
   const treeKey = queryKeys.tree(id);
   const tree = qc.getQueryState<Entry[]>(treeKey);
+  // A file the core created and indexed in the same call (an agent through the MCP server, ADR-0079)
+  // arrives as a modification: patchTree adds one the tree does not know, with its entry.
   if (tree?.data !== undefined) {
     const patched = tree.fetchStatus === 'fetching' ? false : patchTree(tree.data, batch.changes);
     if (patched === false) invalidate(treeKey);

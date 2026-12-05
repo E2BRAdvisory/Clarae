@@ -152,6 +152,18 @@ describe('applyVaultChanges', () => {
     expect(invalidated).not.toContain('["tree","v"]');
   });
 
+  it('inserts a file reported as modified that the tree does not know (a core that creates and indexes in one call)', () => {
+    applyVaultChanges(
+      qc,
+      batch([{ type: 'modify', path: 'Notes/new.md', entry: file('Notes/new.md', 9) }]),
+    );
+    expect(tree()).toEqual(['Notes', 'Notes/a.md', 'b.md', 'pic.png', '.clarae', 'Notes/new.md']);
+    expect(invalidated).not.toContain('["tree","v"]');
+    // The content views of a note still refresh.
+    expect(invalidated).toContain('["search","v"]');
+    expect(invalidated).toContain('["tags","v"]');
+  });
+
   it('reloads the tree for a new folder or a file in an unknown folder', () => {
     applyVaultChanges(qc, batch([{ type: 'create', path: 'New', entry: dir('New') }]));
     expect(invalidated).toContain('["tree","v"]');

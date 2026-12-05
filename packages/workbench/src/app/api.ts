@@ -38,6 +38,7 @@ import * as ConfigAPI from '../../wailsjs/go/app/ConfigAPI';
 import * as GraphAPI from '../../wailsjs/go/app/GraphAPI';
 import * as WebViewAPI from '../../wailsjs/go/app/WebViewAPI';
 import * as TerminalAPI from '../../wailsjs/go/app/TerminalAPI';
+import * as MCPAPI from '../../wailsjs/go/app/MCPAPI';
 import * as PresenceAPI from '../../wailsjs/go/app/PresenceAPI';
 import * as OfficeAPI from '../../wailsjs/go/app/OfficeAPI';
 import * as SheetAPI from '../../wailsjs/go/app/SheetAPI';
@@ -104,6 +105,9 @@ export type SourceWriteResult = Plain<app.SourceWriteResult>;
 export type MergeEditResult = Plain<app.MergeEditResult>;
 export type DrawingPreview = Plain<app.DrawingPreview>;
 export type AppSettings = Plain<app.AppSettings>;
+/** The MCP server for external agents (ADR-0079): its settings (part of AppSettings) and its state. */
+export type MCPSettings = Plain<app.MCPSettings>;
+export type MCPStatus = Plain<app.MCPStatus>;
 export type Entry = Plain<vault.Entry>;
 export type SearchHit = Plain<search.Hit>;
 export type SearchResults = Omit<Plain<search.Results>, 'hits'> & { hits: SearchHit[] };
@@ -389,10 +393,15 @@ export const api = {
   },
   settings: {
     get: (): Promise<AppSettings> => SettingsAPI.Get(),
-    set: (s: AppSettings): Promise<void> => SettingsAPI.Set(s),
+    // The generated parameter is the model class (its helper method is of no use to the caller).
+    set: (s: AppSettings): Promise<void> => SettingsAPI.Set(s as app.AppSettings),
     info: (): Promise<Record<string, string>> => SettingsAPI.Info(),
     /** What this host offers (ADR-0045 §1); typed against the platform layer, so the two cannot drift. */
     capabilities: (): Promise<Capabilities> => SettingsAPI.Capabilities(),
+  },
+  mcp: {
+    /** Whether the MCP server listens, where, and why not when it should (desktop only: capability mcpServer). */
+    status: (): Promise<MCPStatus> => MCPAPI.Status(),
   },
   tags: {
     list: (vaultId: string): Promise<TagCount[]> => TagsAPI.List(vaultId),

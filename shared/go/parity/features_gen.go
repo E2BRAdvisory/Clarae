@@ -223,6 +223,9 @@ const (
 	// Terminal: Terminale integrato multi-tab, ancorabile e sganciabile in una finestra separata
 	Terminal FeatureID = "terminal"
 
+	// McpServer: Server MCP per agenti esterni (Claude Code, Codex, opencode, pi) sui vault consentiti
+	McpServer FeatureID = "mcp-server"
+
 	// Presence: Presenza in tempo reale sui vault condivisi (avatar degli altri utenti e cursori)
 	Presence FeatureID = "presence"
 
@@ -398,6 +401,7 @@ var Features = []FeatureID{
 	Webapp,
 	WebappEmbedded,
 	Terminal,
+	McpServer,
 	Presence,
 	Slides,
 	Bookmarks,

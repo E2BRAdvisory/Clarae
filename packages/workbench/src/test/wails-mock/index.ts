@@ -22,6 +22,7 @@ import { createImporterMock } from '../../importer/mock';
 import { createUpdaterMock } from '../../updater/mock';
 import { createWebViewMock, type MockWebView } from './webview';
 import { createTerminalMock, type MockTerminal } from './terminal';
+import { createMCPMock, type MockMCP } from './mcp';
 import { createPresenceMock, type MockPresence } from './presence';
 import { createOfficeEngine, officeEngineAvailable } from './officeEngine';
 import type {
@@ -123,6 +124,8 @@ export interface WailsMock {
   webview: MockWebView;
   /** The shells of the integrated terminal (TerminalAPI): what the UI asked for, and a way to answer. */
   terminal: MockTerminal;
+  /** The MCP server for external agents (MCPAPI, settings.mcp). */
+  mcp: MockMCP;
   /** The presence hub (PresenceAPI, ADR-0065): what the UI watched and sent, and a way to say who is in a file. */
   presence: MockPresence;
   sync: MockSync;
@@ -428,6 +431,7 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
     deleteCloudVaultElsewhere: () => undefined, // set with the SyncAPI below
     webview: undefined as unknown as MockWebView, // set with the WebViewAPI below
     terminal: undefined as unknown as MockTerminal, // set with the TerminalAPI below
+    mcp: undefined as unknown as MockMCP, // set with the MCPAPI below
     presence: undefined as unknown as MockPresence, // set with the PresenceAPI below
   };
   // A run that wants the desktop of a system without a driver says so before the page loads:
@@ -1083,10 +1087,20 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
     removeProperty: (id, path, key, hash) => PropertiesAPI.Remove(id, path, key, hash),
   });
 
+  const mcps = createMCPMock((name, payload) => mock.emit(name, payload));
+  mock.mcp = mcps.mock;
+
   const SettingsAPI = {
-    Get: (): Promise<AppSettings> => Promise.resolve(mock.settings),
+    Get: (): Promise<AppSettings> => Promise.resolve(structuredClone(mock.settings)),
     Set: (s: AppSettings): Promise<void> => {
-      mock.settings = s;
+      try {
+        mcps.apply(s);
+      } catch (e) {
+        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+      }
+      // Like the core: settings sent without `mcp` keep the saved ones.
+      const kept = mock.settings.mcp;
+      mock.settings = s.mcp || !kept ? s : { ...s, mcp: kept };
       return Promise.resolve();
     },
     Info: (): Promise<Record<string, string>> =>
@@ -1853,6 +1867,7 @@ export function installWailsMock(seed?: Partial<WailsMock>): WailsMock {
       GraphAPI,
       WebViewAPI: webviews.api,
       TerminalAPI: terminals.api,
+      MCPAPI: mcps.api,
       PresenceAPI: presences.api,
       OfficeAPI,
       // With the real engines when the build has them (office.ts), over the placeholder OfficeAPI above.

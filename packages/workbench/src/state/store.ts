@@ -60,6 +60,7 @@ export type SettingsSection =
   | 'cloud'
   | 'sync'
   | 'sharing'
+  | 'agents'
   | 'about';
 
 /** How the file explorer orders its rows. */

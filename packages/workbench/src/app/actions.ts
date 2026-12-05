@@ -2,8 +2,7 @@
 import i18next from 'i18next';
 import { api, errorCode, type Entry } from './api';
 import { applyTheme, effectiveTheme, type Theme } from './theme';
-import { useBookmarks } from '../bookmarks/store';
-import { useIcons } from '../icons/store';
+import { applyPathRemoved, applyPathRenamed } from './pathEffects';
 import { uiLang } from '../daily/actions';
 import { useNotesSettings } from '../daily/settings';
 import { queryClient } from '../state/queryClient';
@@ -178,9 +177,7 @@ export async function renameEntry(
   const links = linkFiles.reduce((n, f) => n + f.edits.length, 0);
   if (notes > 0 && confirm && !(await confirm({ notes, links }))) return null;
   await api.links.applyRename(id, from, to);
-  useAppStore.getState().pathRenamed(from, to);
-  useBookmarks.getState().pathRenamed(from, to);
-  useIcons.getState().pathRenamed(from, to);
+  applyPathRenamed(from, to);
   invalidateVault(id);
   return { notesUpdated: notes, linksUpdated: links };
 }
@@ -231,8 +228,7 @@ export async function promptRename(entry: {
 export async function deleteEntry(path: string): Promise<void> {
   const id = vaultId();
   await api.vault.trash(id, path);
-  useAppStore.getState().pathRemoved(path);
-  useIcons.getState().pathRemoved(path);
+  applyPathRemoved(path);
   invalidateVault(id);
 }
 

@@ -1635,6 +1635,67 @@ button.embed-card:focus-visible {
   user-select: all;
   word-break: break-all;
 }
+.mcp-warning {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.mcp-controls {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.mcp-heading {
+  margin: 20px 0 8px;
+}
+.mcp-vault-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcp-vault-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.mcp-path {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+.agent-snippet {
+  margin: 12px 0;
+}
+.agent-snippet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.agent-snippet-head button {
+  margin-left: auto;
+}
+.agent-code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  color: var(--text);
+  overflow-x: auto;
+  white-space: pre;
+  user-select: text;
+}
 .actions.left {
   justify-content: flex-start;
   flex-wrap: wrap;

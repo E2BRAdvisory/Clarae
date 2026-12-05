@@ -33,6 +33,7 @@ import { can, useCan, usePlatform } from '../platform';
 import { installPresenceFeed } from '../presence/store';
 import { followLinkPath } from './open';
 import { applyVaultChanges, onVaultChanges } from './fileChanges';
+import { watchExternalPaths } from './pathEffects';
 import { startWebapps } from '../webapp/start';
 import { startTerminal } from '../terminal/controller';
 import { TerminalLayout } from '../terminal/TerminalLayout';
@@ -148,6 +149,8 @@ export function App() {
   useEffect(() => {
     // File changes are coalesced and patched into the caches (see fileChanges.ts).
     const offFile = onVaultChanges((batch) => applyVaultChanges(queryClient, batch));
+    // Renames and removals an agent makes through the MCP server (ADR-0079): tabs, bookmarks, icons.
+    const offPaths = watchExternalPaths();
     const offIndex = api.on(Events.indexProgress, (p) => {
       setIndexProgress(p.finished ? null : p);
       if (p.finished) {
@@ -158,6 +161,7 @@ export function App() {
     });
     return () => {
       offFile();
+      offPaths();
       offIndex();
     };
   }, [invalidate, queryClient, setIndexProgress]);
