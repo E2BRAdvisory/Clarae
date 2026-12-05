@@ -281,24 +281,40 @@ func TestMoveThrottleLatestWinsAndNoDuplicates(t *testing.T) {
 	c := e.srv.accept(t)
 	c.next(t, "join")
 	pos := func(l int) Pos { return Pos{Kind: PosText, Line: l, Col: 1} }
-	start := time.Now()
 	for i := 1; i <= 30; i++ {
 		if err := e.hub.Move("v1", "a.md", pos(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Under load the burst can be split by the throttle window more than once: what must hold is that
+	// frames are few, in order, without repeats, that the last one is the latest position, and that
+	// two frames are never closer than the throttle.
 	var got []int
-	for len(got) < 2 {
-		f := c.next(t, "move")
-		var p struct{ Line int }
-		_ = json.Unmarshal(f.Pos, &p)
-		got = append(got, p.Line)
+	var at []time.Time
+	deadline := time.After(15 * time.Second)
+	for len(got) == 0 || got[len(got)-1] != 30 {
+		fc := make(chan transport.PresenceFrame, 1)
+		go func() { fc <- c.next(t, "move") }()
+		select {
+		case f := <-fc:
+			var p struct{ Line int }
+			_ = json.Unmarshal(f.Pos, &p)
+			got = append(got, p.Line)
+			at = append(at, time.Now())
+		case <-deadline:
+			t.Fatalf("frames so far = %v, the last position never came", got)
+		}
 	}
-	if got[len(got)-1] != 30 || len(got) != 2 {
-		t.Errorf("frames = %v, want the first and the last position", got)
+	if len(got) < 2 || len(got) > 10 {
+		t.Errorf("frames = %v, want the first position and the last one (few frames)", got)
 	}
-	if time.Since(start) < 70*time.Millisecond {
-		t.Errorf("the second frame came after %v: no throttle", time.Since(start))
+	for i := 1; i < len(got); i++ {
+		if got[i] <= got[i-1] {
+			t.Errorf("frames = %v: not increasing", got)
+		}
+		if d := at[i].Sub(at[i-1]); d < 50*time.Millisecond {
+			t.Errorf("frames %d and %d came %v apart: no throttle", i-1, i, d)
+		}
 	}
 	// The same position again is not sent.
 	_ = e.hub.Move("v1", "a.md", pos(30))

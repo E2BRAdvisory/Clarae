@@ -111,8 +111,63 @@ export type FeatureId =
   | 'admin.audit' // Registro di audit
   | 'sheets.edit' // Fogli di calcolo su file .xlsx
   | 'documents.edit' // Documenti su file .docx
+  | 'documents.format' // Formattazione del carattere e del paragrafo nel documento
+  | 'documents.find' // Cerca e sostituisci nel documento
+  | 'documents.styles' // Riquadro Stili del documento
+  | 'documents.headers' // Intestazioni, piè di pagina e campi numero di pagina
+  | 'documents.tables' // Tabelle del documento: unisci e dividi, larghezze, riga di intestazione
+  | 'documents.images' // Immagini del documento: dimensioni e testo alternativo
+  | 'documents.outline' // Riquadro Struttura, sommario e campi del documento
+  | 'documents.copy' // Salva una copia modificabile di un documento in sola lettura
+  | 'documents.comments' // Commenti del documento con risposte e risoluzione
+  | 'documents.revisions' // Revisioni del documento - rileva modifiche, accetta e rifiuta
+  | 'documents.notes' // Note a piè di pagina e note di chiusura del documento
+  | 'documents.layout' // Impaginazione reale del documento, anteprima impaginata e PDF
+  | 'documents.sections' // Sezioni del documento, imposta pagina e interruzioni di sezione
   | 'decks.edit' // Presentazioni su file .pptx
-  | 'cad.edit' // Disegni tecnici su file .dxf;
+  | 'decks.format' // Formattazione del testo delle forme nella presentazione
+  | 'decks.shapes' // Riquadro Formato, disponi, raggruppa, riquadro Selezione e catalogo forme nella presentazione
+  | 'decks.slides' // Sfondo, layout, nascondi slide, vista Sequenza e presentazione con transizioni nella presentazione
+  | 'decks.tables' // Tabelle nella presentazione: riempimento, bordi, unisci e dividi celle
+  | 'decks.comments' // Commenti delle slide con risposte e risoluzione
+  | 'decks.design' // Progettazione della presentazione - temi, colori e caratteri del tema
+  | 'decks.media' // Video e suoni nelle slide - riproduzione, inserimento e opzioni
+  | 'decks.charts' // Grafici nelle slide - resa, inserimento, tipo, titoli e tabella dei dati
+  | 'decks.master' // Schema diapositiva - master, layout, segnaposto e stili del testo
+  | 'cad.edit' // Disegni tecnici su file .dxf
+  | 'cad.draw' // Primitive di disegno tecnico: ellisse, punto, spline, poligono, MTEXT, XLINE, RAY e cerchi/archi per costruzione
+  | 'cad.modify' // Modifica del disegno tecnico: TRIM, EXTEND, FILLET, CHAMFER, MIRROR, STRETCH, BREAK, JOIN, EXPLODE
+  | 'cad.measure' // Misure sul disegno tecnico: DIST, AREA, LIST, ID
+  | 'cad.view' // Zoom finestra e precedente, esportazione PNG del disegno tecnico
+  | 'cad.grips' // Grip degli oggetti selezionati del disegno tecnico
+  | 'cad.snap' // Snap a oggetti, tracciamento polare e ortho del disegno tecnico
+  | 'cad.layers' // Gestione completa dei layer del disegno tecnico
+  | 'cad.properties' // Proprietà modificabili e testo del disegno tecnico
+  | 'cad.hatch' // Tratteggio del disegno tecnico: HATCH da un punto interno o dagli oggetti chiusi, pattern, scala e angolo, modifica dal pannello Proprietà
+  | 'cad.dimension' // Quote del disegno tecnico: DIMLINEAR, DIMALIGNED, DIMANGULAR, DIMRADIUS, DIMDIAMETER, DIMORDINATE, testo sostitutivo, stile corrente e grip
+  | 'cad.block' // Blocchi del disegno tecnico: BLOCK, INSERT, palette dei blocchi e attributi
+  | 'cad.array' // Serie del disegno tecnico: ARRAYRECT e ARRAYPOLAR
+  | 'cad.draworder' // Ordine di visualizzazione del disegno tecnico: DRAWORDER
+  | 'cad.matchprop' // Copia proprietà del disegno tecnico: MATCHPROP
+  | 'cad.layouts' // Layout, spazio carta e viewport del disegno tecnico (ADR-0084)
+  | 'cad.plot' // Imposta pagina e stampa in scala del disegno tecnico (ADR-0084)
+  | 'cad.constraints' // Vincoli geometrici del disegno tecnico (ADR-0085)
+  | 'cad.dimconstraints' // Vincoli dimensionali del disegno tecnico: distanza, raggio, angolo (ADR-0085)
+  | 'office.history' // Annulla e ripristina nei documenti d'ufficio
+  | 'sheets.format' // Formattazione delle celle, formati numerici e bordi nel foglio
+  | 'sheets.layout' // Dimensioni di righe e colonne, nascondi, zoom, formule e schede dei fogli
+  | 'sheets.data' // Filtro automatico, ordinamento su più chiavi e rimozione dei duplicati
+  | 'sheets.find' // Cerca e sostituisci nel foglio
+  | 'sheets.functions' // Inserisci funzione e aiuto sugli argomenti
+  | 'sheets.names' // Nomi definiti: gestione, definizione dalla selezione e casella dei riferimenti
+  | 'sheets.validation' // Convalida dei dati: regole, tendina nella cella, avviso al commit e cerchi
+  | 'sheets.cf' // Formattazione condizionale: regole rapide, gestione delle regole e resa sulla griglia
+  | 'sheets.notes' // Note delle celle: indicatore, suggerimento, nuova, modifica, elimina e mostra
+  | 'sheets.charts' // Grafici nel foglio: resa, inserimento, modifica, sposta e ridimensiona
+  | 'sheets.sparklines' // Sparkline nelle celle del foglio (lettura e resa)
+  | 'sheets.pivot' // Tabelle pivot nel foglio: inserimento, campi, aggiornamento
+  | 'office.find' // Cerca e sostituisci nei documenti d'ufficio
+  | 'office.clipboard' // Copia, taglia e incolla nei documenti d'ufficio;
 
 /** Every feature id, in the order of the registry. */
 export const FEATURE_IDS: readonly FeatureId[] = [
@@ -221,6 +276,61 @@ export const FEATURE_IDS: readonly FeatureId[] = [
   'admin.audit',
   'sheets.edit',
   'documents.edit',
+  'documents.format',
+  'documents.find',
+  'documents.styles',
+  'documents.headers',
+  'documents.tables',
+  'documents.images',
+  'documents.outline',
+  'documents.copy',
+  'documents.comments',
+  'documents.revisions',
+  'documents.notes',
+  'documents.layout',
+  'documents.sections',
   'decks.edit',
+  'decks.format',
+  'decks.shapes',
+  'decks.slides',
+  'decks.tables',
+  'decks.comments',
+  'decks.design',
+  'decks.media',
+  'decks.charts',
+  'decks.master',
   'cad.edit',
+  'cad.draw',
+  'cad.modify',
+  'cad.measure',
+  'cad.view',
+  'cad.grips',
+  'cad.snap',
+  'cad.layers',
+  'cad.properties',
+  'cad.hatch',
+  'cad.dimension',
+  'cad.block',
+  'cad.array',
+  'cad.draworder',
+  'cad.matchprop',
+  'cad.layouts',
+  'cad.plot',
+  'cad.constraints',
+  'cad.dimconstraints',
+  'office.history',
+  'sheets.format',
+  'sheets.layout',
+  'sheets.data',
+  'sheets.find',
+  'sheets.functions',
+  'sheets.names',
+  'sheets.validation',
+  'sheets.cf',
+  'sheets.notes',
+  'sheets.charts',
+  'sheets.sparklines',
+  'sheets.pivot',
+  'office.find',
+  'office.clipboard',
 ];

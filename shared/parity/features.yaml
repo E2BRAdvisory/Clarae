@@ -2446,7 +2446,7 @@ features:
           DocxAPI.ReadImage,
           DocxAPI.SaveDocx,
         ]
-      commands: [textdoc:new, textdoc:export-pdf, textdoc:export-md]
+      commands: [textdoc:new, textdoc:export-pdf, textdoc:export-md, textdoc:export-html]
       note: "il flag `documents` del profilo (spento di default) accende `textdoc:new` e l'apertura dei file `.docx` in una scheda (ADR-0074, ADR-0076): sessioni di OOXML nel core Go, editor ProseMirror nella UI"
     workbench:
       status: yes
@@ -2466,6 +2466,321 @@ features:
       workbench:
         - apps/desktop/frontend/e2e/office.spec.ts
         - web/src/workbench/office.test.ts
+
+  - id: documents.format
+    title: Formattazione del carattere e del paragrafo nel documento
+    desktop:
+      status: yes
+      commands:
+        [
+          textdoc:bold,
+          textdoc:italic,
+          textdoc:underline,
+          textdoc:strike,
+          textdoc:superscript,
+          textdoc:subscript,
+          textdoc:size-up,
+          textdoc:size-down,
+          textdoc:highlight,
+          textdoc:clear-format,
+          textdoc:align-left,
+          textdoc:align-center,
+          textdoc:align-right,
+          textdoc:align-justify,
+          textdoc:line-single,
+          textdoc:line-1-5,
+          textdoc:line-double,
+          textdoc:paragraph,
+          textdoc:keep-next,
+          textdoc:keep-lines,
+          textdoc:page-break-before,
+        ]
+      note: "barra di formattazione condivisa (`TextFormatBar`) collegata all'editor: selettore del carattere (font comuni e quelli usati nel documento, senza accesso ai font di sistema), dimensione, grassetto, corsivo, sottolineato, barrato, apice, pedice, colore, evidenziatore, cancella formattazione, aumenta e diminuisci la dimensione (Ctrl+Maiusc+> e <), allineamento; paragrafo con interlinea, spaziatura prima e dopo, mantieni con il successivo, mantieni le righe insieme, interruzione di pagina prima, tabulazioni, bordi e sfondo dal menu rapido e dal dialogo Paragrafo; tutti gli attributi sono modellati dal motore Go (spacing, keepNext, keepLines, pageBreakBefore, tabs, borders, shading, mark lang, ADR-0080)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) applica carattere, dimensione e interlinea a un paragrafo, riapre il file e ritrova gli attributi'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/format.test.ts
+        - packages/workbench/src/textdoc/schema.test.ts
+        - packages/workbench/src/textdoc/editing.test.ts
+        - packages/workbench/src/textdoc/commands.test.tsx
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.find
+    title: Cerca e sostituisci nel documento
+    desktop:
+      status: yes
+      note: 'la barra di ricerca condivisa (`FindBar`) sul controller del documento (`office:find`, `office:replace`): un plugin ProseMirror evidenzia le occorrenze (maiuscole, parola intera, espressione regolare con i gruppi `$1`), naviga, sostituisce una occorrenza o tutte in una sola transazione (un passo di annullamento)'
+    workbench:
+      status: yes
+      note: 'lo stesso plugin sul core WebAssembly; la matrice e2e (`office.spec.ts`) cerca e sostituisce un testo nel documento'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/find.test.ts
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.styles
+    title: Riquadro Stili del documento
+    desktop:
+      status: yes
+      bindings: [DocxAPI.SaveDocxFull]
+      commands:
+        [textdoc:styles-pane, textdoc:style-create, textdoc:style-update, textdoc:style-edit]
+      note: 'riquadro laterale con gli stili di paragrafo e di carattere del file: applica, crea da selezione, aggiorna da selezione e modifica con un dialogo (carattere, dimensione, grassetto, corsivo, colore, allineamento, spaziatura, rientri, mantieni); gli stili nuovi o cambiati tornano al file con `SaveDocxFull.styles` (ADR-0080); uno stile di carattere si applica come formattazione diretta, perché lo stile della sequenza resta nel token opaco del motore'
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea uno stile da selezione, salva, riapre e ritrova lo stile nel riquadro'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/styles.test.ts
+        - packages/workbench/src/textdoc/StylesPane.test.tsx
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.headers
+    title: Intestazioni, piè di pagina e campi numero di pagina
+    desktop:
+      status: yes
+      bindings: [DocxAPI.SaveDocxFull]
+      commands:
+        [
+          textdoc:header-edit,
+          textdoc:footer-edit,
+          textdoc:insert-page-number,
+          textdoc:insert-page-count,
+          textdoc:first-page-different,
+          textdoc:odd-even-different,
+        ]
+      note: 'zona modificabile sopra e sotto la pagina (doppio clic per entrare, Esc per uscire) con lo stesso schema del corpo, opzioni «prima pagina diversa» e «pari e dispari diverse», inserimento dei campi numero di pagina e totale; le parti `locked` sono mostrate in sola lettura; si salvano con `SaveDocxFull.headerFooter` (solo le parti modificate, ADR-0080)'
+    workbench:
+      status: yes
+      note: "lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) scrive un'intestazione con il numero di pagina, salva, riapre e la ritrova"
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/headerFooter.test.ts
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.tables
+    title: 'Tabelle del documento: unisci e dividi, larghezze, riga di intestazione'
+    desktop:
+      status: yes
+      commands:
+        [
+          textdoc:table-merge,
+          textdoc:table-split,
+          textdoc:table-header-row,
+          textdoc:table-col-wider,
+          textdoc:table-col-narrower,
+        ]
+      note: 'ridimensionamento delle colonne anche da tastiera (Ctrl+Alt+Maiusc+freccia destra o sinistra, un passo di circa un ottavo di pollice); unisci e dividi celle (`prosemirror-tables`, con le larghezze delle colonne rese coerenti), ridimensionamento delle colonne trascinando il bordo (`colwidth` in twip), riga di intestazione ripetuta (`w:tblHeader`) nella barra degli strumenti della tabella'
+    workbench:
+      status: yes
+      note: 'le stesse funzioni sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce una tabella, unisce due celle e imposta la riga di intestazione, poi riapre il file'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/tables.test.ts
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.images
+    title: 'Immagini del documento: dimensioni e testo alternativo'
+    desktop:
+      status: yes
+      commands: [textdoc:image-alt]
+      note: "maniglie di ridimensionamento con le proporzioni (Maiusc per ridimensionare liberamente), campi larghezza in punti e testo alternativo nella barra con l'immagine selezionata"
+    workbench:
+      status: yes
+      note: "le stesse funzioni sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce un'immagine, ne imposta la larghezza e il testo alternativo, poi riapre il file e ritrova entrambi"
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/imageView.test.ts
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - packages/workbench/src/textdoc/HeaderFooterZone.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.outline
+    title: Riquadro Struttura, sommario e campi del documento
+    desktop:
+      status: yes
+      commands: [textdoc:outline-pane, textdoc:toc-insert, textdoc:fields-update]
+      note: 'riquadro Struttura con i titoli (clic per andare), comando che inserisce o aggiorna un sommario come paragrafi di stile `TOC1…TOC6` con tabulazione puntinata e numero di pagina stimato (senza segnalibri: il motore non ne crea), e aggiornamento dei campi PAGE e NUMPAGES alla resa'
+    workbench:
+      status: yes
+      note: 'le stesse funzioni sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce un sommario dai titoli e lo ritrova dopo il salvataggio'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/outline.test.ts
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.copy
+    title: Salva una copia modificabile di un documento in sola lettura
+    desktop:
+      status: yes
+      bindings: [DocxAPI.EditableCopy]
+      commands: [textdoc:editable-copy]
+      note: "il banner di sola lettura offre «Salva una copia modificabile»: `EditableCopy` del motore restituisce il file senza ciò che lo rendeva di sola lettura e l'elenco localizzato di ciò che si perde (con conferma); la copia è scritta come nuovo file accanto all'originale, con nome unico, e aperta in una nuova scheda (ADR-0076 §4)"
+    workbench:
+      status: yes
+      note: "lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) apre un `.docx` con modifiche tracciate (sola lettura), salva la copia modificabile dopo la conferma e la ritrova accanto all'originale, aperta in una scheda"
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/TextDocView.test.tsx
+        - packages/workbench/src/textdoc/commands.test.tsx
+        - packages/workbench/src/textdoc/TextDocView.features.test.tsx
+        - apps/desktop/internal/office/docx/wave1_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: documents.comments
+    title: Commenti del documento con risposte e risoluzione
+    desktop:
+      status: yes
+      bindings: [DocxAPI.SaveDocxFull]
+      commands: [textdoc:comment-new, textdoc:comments-pane, textdoc:author-name]
+      note: "riquadro laterale comune (`CommentsPane` di `office/ui`, riusabile da presentazione e foglio): elenco a thread con autore, data, risposta, risolvi e riapri, elimina e clic per andare all'ancora; un nuovo commento nasce sulla selezione (Ctrl+Alt+M) ed evidenzia il testo commentato; l'autore è il nome dell'account, altrimenti l'impostazione locale «Nome autore». I commenti tornano al file con `SaveDocxFull.comments` (elenco completo; mark `comment` e nodo `comment_anchor` nel corpo); un commento senza più ancoraggio non si mostra né si scrive, e un annulla lo riporta"
+    workbench:
+      status: yes
+      note: 'lo stesso motore e lo stesso riquadro sul core WebAssembly; la matrice e2e (`office.spec.ts`) scrive un commento, risponde, lo risolve, salva, riapre il file e ritrova thread e stato'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/comments.test.ts
+        - packages/workbench/src/office/ui/CommentsPane.test.tsx
+        - packages/workbench/src/textdoc/TextDocView.review.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: documents.revisions
+    title: Revisioni del documento - rileva modifiche, accetta e rifiuta
+    desktop:
+      status: yes
+      bindings: [DocxAPI.SaveDocxFull]
+      commands:
+        [
+          textdoc:track-changes,
+          textdoc:review-pane,
+          textdoc:review-accept,
+          textdoc:review-reject,
+          textdoc:review-accept-all,
+          textdoc:review-reject-all,
+          textdoc:review-next,
+          textdoc:review-prev,
+          textdoc:review-markup,
+        ]
+      note: "modalità «Rileva modifiche» (Ctrl+Alt+R): un plugin trasforma inserimenti e cancellazioni dell'utente nei mark `insertion` e `deletion` con autore e data (il testo cancellato resta, barrato; una cancellazione che unisce due blocchi resta una modifica ordinaria); resa sottolineata o barrata con un colore per autore; accetta e rifiuta la modifica corrente o tutte, precedente e successiva, riquadro Revisioni, «mostra markup» o «testo finale»; mostrati e risolvibili anche i cambi di formato (`formatChange`, di carattere e di paragrafo) e le righe di tabella inserite o eliminate. Il flag `w:trackRevisions` torna al file con `SaveDocxFull.trackChanges`"
+    workbench:
+      status: yes
+      note: 'lo stesso motore e lo stesso plugin sul core WebAssembly; la matrice e2e (`office.spec.ts`) attiva «Rileva modifiche», scrive e cancella, accetta, salva, riapre il file e ritrova il testo e il flag'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/track.test.ts
+        - packages/workbench/src/textdoc/schema.test.ts
+        - packages/workbench/src/textdoc/TextDocView.review.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: documents.notes
+    title: Note a piè di pagina e note di chiusura del documento
+    desktop:
+      status: yes
+      bindings: [DocxAPI.SaveDocxFull]
+      commands: [textdoc:footnote-insert, textdoc:endnote-insert]
+      note: "inserisce un riferimento (nodi `footnote_ref` e `endnote_ref`) con una nota vuota (Ctrl+Alt+K per il piè di pagina, Ctrl+Alt+E per la chiusura); la nota si scrive in un'area sotto il testo con lo stesso schema del corpo, numerata in ordine di riferimento (numeri arabi per i piè di pagina, romani per le note di chiusura); si elimina eliminando il riferimento; le note `locked` sono mostrate in sola lettura. Tornano al file con `SaveDocxFull.notes`"
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce una nota a piè di pagina, ne scrive il testo, salva, riapre il file e la ritrova'
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/notes.test.ts
+        - packages/workbench/src/textdoc/TextDocView.review.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: documents.layout
+    title: Impaginazione reale del documento, anteprima impaginata e PDF
+    desktop:
+      status: yes
+      commands: [textdoc:print-preview]
+      note: "un impaginatore TypeScript (`textdoc/layout/`) misura i blocchi del corpo sul DOM con i font veri e calcola una `PageMap` con una funzione pura (ADR-0083): paragrafi spezzati tra le righe con vedove e orfane, `keepNext`, `keepLines`, `pageBreakBefore` e interruzioni di pagina, tabelle spezzate tra le righe con l'intestazione ripetuta, note a piè di pagina in fondo alla pagina (le note di chiusura in fondo al documento), intestazioni e piè per pagina e per sezione (prima pagina, pari e dispari) con i campi PAGE, NUMPAGES e SECTIONPAGES veri, numerazione che riparte e col suo formato. La stessa mappa disegna i tagli nell'editor (widget non modificabili fra i blocchi, fra le righe di una tabella o dentro un paragrafo, con ripiego a blocchi interi se la WebView non regge il taglio), l'anteprima impaginata (sola lettura, pagine della dimensione di ogni sezione, con le colonne riempite in ordine) e la stampa del PDF; il sommario e i campi usano la pagina vera"
+    workbench:
+      status: yes
+      note: "lo stesso impaginatore sul core WebAssembly (nessun binding nuovo: le sezioni vengono da `OpenDocx`); la matrice e2e (`office.spec.ts`) apre un documento lungo con interruzioni di pagina e di sezione, verifica i tagli, il numero di pagine dell'anteprima e i numeri di pagina, poi riapre il file"
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/layout/paginate.test.ts
+        - packages/workbench/src/textdoc/layout/paginate.property.test.ts
+        - packages/workbench/src/textdoc/layout/measure.test.ts
+        - packages/workbench/src/textdoc/layout/pages.test.ts
+        - packages/workbench/src/textdoc/layout/cuts.test.ts
+        - packages/workbench/src/textdoc/layout/layout.bench.test.ts
+        - packages/workbench/src/textdoc/TextDocView.layout.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: documents.sections
+    title: Sezioni del documento, imposta pagina e interruzioni di sezione
+    desktop:
+      status: yes
+      bindings: [DocxAPI.SaveDocxFull]
+      commands:
+        [
+          textdoc:page-setup,
+          textdoc:section-break-next,
+          textdoc:section-break-continuous,
+          textdoc:section-break-even,
+          textdoc:section-break-odd,
+        ]
+      note: "il paragrafo che chiude una sezione porta l'attributo `sect` (ADR-0083; un plugin dello schema lo tiene su un solo paragrafo del corpo); «Imposta pagina» scrive per la sezione del cursore formato, orientamento, margini, colonne, il modo in cui la sezione comincia e la numerazione (`SaveDocxFull.sections`: solo i campi cambiati, i valori fuori limite sono rifiutati dal modulo prima del salvataggio); le interruzioni di sezione (pagina successiva, continua, pagina pari, pagina dispari) dividono il paragrafo al cursore o aggiungono un paragrafo vuoto dopo una lista o una tabella; l'interruzione si toglie dal dialogo. Le colonne non rendono più il file di sola lettura: l'editor mostra una colonna con un avviso, l'anteprima e il PDF riempiono le colonne"
+    workbench:
+      status: yes
+      note: "lo stesso motore e la stessa UI sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce un'interruzione di sezione, imposta una sezione orizzontale, salva, riapre il file e ritrova le sezioni e i numeri di pagina"
+    tests:
+      desktop:
+        - packages/workbench/src/textdoc/layout/sections.test.ts
+        - packages/workbench/src/textdoc/layout/sectionOps.test.ts
+        - packages/workbench/src/textdoc/layout/pageSetup.test.ts
+        - packages/workbench/src/textdoc/TextDocView.layout.test.tsx
+        - apps/desktop/internal/office/docx/sections_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
 
   - id: decks.edit
     title: Presentazioni su file .pptx
@@ -2513,6 +2828,269 @@ features:
         - apps/desktop/frontend/e2e/office.spec.ts
         - web/src/workbench/office.test.ts
 
+  - id: decks.format
+    title: Formattazione del testo delle forme nella presentazione
+    desktop:
+      status: yes
+      commands:
+        [
+          deck:bold,
+          deck:italic,
+          deck:underline,
+          deck:strike,
+          deck:size-up,
+          deck:size-down,
+          deck:align-left,
+          deck:align-center,
+          deck:align-right,
+          deck:align-justify,
+          deck:bullets,
+          deck:numbering,
+          deck:indent-more,
+          deck:indent-less,
+          deck:clear-format,
+        ]
+      note: "l'interlinea e la spaziatura ereditate dai livelli del segnaposto (`TextLevel.lineSpacing|spaceBefore|spaceAfter`) sono rese sul palco e mostrate come valore «Ereditata (×0,9)» nella barra e nel riquadro Formato; i colori del tema (le dodici voci dello schema: `ThemeColorButton` di `office/ui`) si scelgono accanto al colore del testo, del riempimento e della linea e seguono il tema (`Color.scheme`); barra del testo condivisa (`TextFormatBar`) collegata al testo delle forme: carattere, dimensione, grassetto, corsivo, sottolineato, barrato, colore, allineamento, elenchi puntati e numerati, livelli (Tab e Maiusc+Tab nel testo di un elenco), interlinea (singola, 1,15, 1,5, doppia, multipla o esatta in punti) e spaziatura prima e dopo il paragrafo (`lineSpacing`, `spaceBefore`, `spaceAfter`); si applica al testo selezionato nella casella in modifica e a tutto il testo delle forme selezionate, in un passo di annullamento con fusione dei gesti ripetuti (ADR-0080); Ctrl+B/I/U, Ctrl+E/R/L/J e Ctrl+Maiusc+< e > come negli altri programmi di presentazione (quelle già assegnate dal registro alla nota e alla shell sono prese dal palco con il fuoco)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) formatta il testo di una forma (grassetto, sottolineato, colore, elenco puntato, interlinea doppia, dodici punti dopo il paragrafo), attende il salvataggio, riapre il file e ritrova la formattazione'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/actions.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - packages/workbench/src/deck/text.test.ts
+        - packages/workbench/src/deck/stageKeys.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: decks.shapes
+    title: Riquadro Formato, disponi, raggruppa, riquadro Selezione e catalogo forme nella presentazione
+    desktop:
+      status: yes
+      commands:
+        [
+          deck:arrange-align-left,
+          deck:arrange-align-center,
+          deck:arrange-align-right,
+          deck:arrange-align-top,
+          deck:arrange-align-middle,
+          deck:arrange-align-bottom,
+          deck:arrange-distribute-h,
+          deck:arrange-distribute-v,
+          deck:arrange-front,
+          deck:arrange-forward,
+          deck:arrange-backward,
+          deck:arrange-back,
+          deck:arrange-group,
+          deck:arrange-ungroup,
+          deck:arrange-flip-h,
+          deck:arrange-flip-v,
+          deck:insert-textbox,
+          deck:picture-change,
+          deck:picture-crop,
+          deck:format-pane,
+          deck:selection-pane,
+        ]
+      note: "maniglie di ritaglio sul palco per le immagini (`deck:picture-crop`, o «Ritaglia sulla slide» nel riquadro Formato): trascinando un lato o un angolo si taglia l'immagine e la cornice la segue, così la parte che resta non si sposta né cambia scala (ruotata o capovolta compresa; `picture.crop` e `xfrm` che il motore Go scrive); riquadro Formato (riempimento pieno con trasparenza e sfumature lineari e radiali con stop modificabili, linea con colore, trasparenza, spessore, tratteggio, estremità, giunzioni e frecce, dimensioni, posizione e rotazione numeriche, capovolgi, ritaglio numerico e «Cambia immagine»), allinea e distribuisci, ordine, raggruppa (Ctrl+G) e separa (Ctrl+Maiusc+G) con le trasformazioni dei gruppi, riquadro Selezione (elenco, rinomina, mostra e nascondi, riordino), appunti interni di forme e di slide tra presentazioni aperte, catalogo di circa 60 forme scritte dalla specifica ECMA-376 (rettangoli, forme base, frecce, stelle, didascalie, diagrammi di flusso, simboli, linee e connettori) con le maniglie gialle di regolazione; tutto è modello (`fill`, `line`, `adj`, `children`, `crop`, `media`) che il motore Go scrive (ADR-0080)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) applica una sfumatura, una linea tratteggiata di 3 pt e una dimensione a una forma, aggiunge una forma del catalogo, raggruppa le due e allinea il gruppo a sinistra, salva, riapre il file e ritrova ogni cosa; taglia una slide e la incolla nella stessa presentazione (il motore la ripristina con il suo id e il suo contenuto)'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/actions.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - packages/workbench/src/deck/arrange.test.ts
+        - packages/workbench/src/deck/fill.test.ts
+        - packages/workbench/src/deck/presets.test.ts
+        - packages/workbench/src/deck/clipboard.test.ts
+        - packages/workbench/src/deck/FormatPane.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: decks.slides
+    title: Sfondo, layout, nascondi slide, vista Sequenza e presentazione con transizioni nella presentazione
+    desktop:
+      status: yes
+      commands:
+        [
+          deck:slide-hide,
+          deck:slide-layout,
+          deck:slide-reset,
+          deck:slide-background,
+          deck:view-sorter,
+          deck:view-normal,
+        ]
+      note: 'sfondo della slide (eredita, nessuno, pieno, sfumatura) dal riquadro Formato senza forme selezionate, «Cambia layout» con galleria che aggiunge i segnaposto vuoti del nuovo layout, «Reimposta slide», slide nascoste (saltate in presentazione e segnate nelle miniature) e vista Sequenza (griglia di miniature con riordino a blocchi e selezione multipla); in presentazione le transizioni (dissolvenza, spingi, cancella, dividi, copri, scopri, zoom, taglio; le altre sono una dissolvenza) e le build in sequenza (appare, dissolvenza, entra, zoom, cancella; al clic, con la precedente, dopo la precedente; ritardi) sono eseguite con le Web Animations dal modello in sola lettura del motore Go, con avanzamento automatico; con `prefers-reduced-motion` la transizione è una breve dissolvenza e le build compaiono subito (ADR-0080)'
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) imposta lo sfondo, ripristina la slide (`reset`), nasconde una slide e passa alla vista Sequenza, salva, riapre il file e ritrova ogni cosa; il cambio di layout è provato in vitest (il documento vuoto ha un solo layout)'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/actions.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - packages/workbench/src/deck/slideOps.test.ts
+        - packages/workbench/src/deck/anim.test.ts
+        - packages/workbench/src/deck/Present.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: decks.tables
+    title: 'Tabelle nella presentazione: riempimento, bordi, unisci e dividi celle'
+    desktop:
+      status: yes
+      commands:
+        [
+          deck:insert-table,
+          deck:table-merge,
+          deck:table-split,
+          deck:table-row-add,
+          deck:table-column-add,
+          deck:table-row-delete,
+          deck:table-column-delete,
+        ]
+      note: 'testo modificabile in posto nelle celle (doppio clic, Invio o F2; Tab e Maiusc+Tab passano alla cella dopo e prima) con la stessa barra del testo delle forme (`cell.text` scritto dal motore Go); barra contestuale della tabella selezionata: riempimento e bordi per cella o per blocco di celle (tutti, esterni, interni, un lato, nessuno, con colore e spessore), unisci e dividi celle (`gridSpan`, `rowSpan`, `hMerge`, `vMerge`), righe e colonne da aggiungere e togliere, e «Tabella» per inserirne una nuova (ADR-0080)'
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce una tabella, unisce due celle e ne colora una, salva, riapre il file e ritrova tutto'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/actions.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - packages/workbench/src/deck/tableOps.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: decks.comments
+    title: Commenti delle slide con risposte e risoluzione
+    desktop:
+      status: yes
+      commands: [deck:comment-new, deck:comments-pane]
+      note: "riquadro laterale comune (`CommentsPane` di `office/ui`) sui commenti della slide in primo piano: thread con autore, data, risposta, risolvi e riapri, elimina (un thread con le sue risposte); un nuovo commento nasce sulla forma selezionata (Ctrl+Alt+C) o sulla slide, con un segnaposto numerato sul palco nella posizione dell'ancora (un clic apre il thread; una forma nuova, non ancora nel file, ancora al suo angolo); l'autore è il nome dell'account, altrimenti l'impostazione locale «Nome autore» chiesta alla prima volta. Sono parte del modello della slide (`slide.comments`, passi di annullamento come ogni altro) e al salvataggio si inviano solo sulle slide dove sono cambiati; gli id nuovi diventano GUID e il modello li adotta dal deck restituito dal motore; i commenti ancorati a una forma che sparisce restano nel punto dove stava"
+    workbench:
+      status: yes
+      note: 'lo stesso motore e lo stesso riquadro sul core WebAssembly; la matrice e2e (`office.spec.ts`) scrive un commento sulla slide, risponde, lo risolve, salva, riapre il file e ritrova thread, stato e segnaposto'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/comments.test.ts
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - packages/workbench/src/office/ui/CommentsPane.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: decks.design
+    title: Progettazione della presentazione - temi, colori e caratteri del tema
+    desktop:
+      status: yes
+      bindings:
+        [
+          PptxAPI.PptxThemes,
+          PptxAPI.ApplyPptxTheme,
+          PptxAPI.SetPptxThemeColors,
+          PptxAPI.SetPptxThemeFonts,
+        ]
+      commands: [deck:design-pane]
+      note: 'riquadro Progettazione: galleria dei temi originali del motore (`PptxThemes`: anteprima con i colori e i caratteri) e «Applica», editor dei dodici colori dello schema e dei caratteri dei titoli e del testo; il motore riscrive il tema di ogni master, quindi si salva prima, si chiama e si adotta il deck restituito (la cronologia di annullamento riparte, come per una riapertura: i passi di prima non valgono su un altro tema); le slide che usano colori e caratteri del tema lo seguono, quelle con colori fissi no'
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) applica un tema, salva, riapre il file e ritrova i colori e i caratteri del tema'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/DesignPane.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - apps/desktop/internal/officeapi/pptx_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: decks.media
+    title: Video e suoni nelle slide - riproduzione, inserimento e opzioni
+    desktop:
+      status: yes
+      commands: [deck:insert-video, deck:insert-audio, deck:media-options]
+      note: "i video e i suoni incorporati nel file (`kind: media`, ADR-0086) sono mostrati sul palco come anteprima (poster, o un'icona) con il segno di riproduzione e si riproducono in presentazione con gli elementi `<video>` e `<audio>` sul `blob:` letto una sola volta con `PptxAPI.ReadMedia` (il file intero è in memoria prima di partire): avvio automatico all'ingresso della slide (dopo la transizione) o al clic, ripetizione, volume e silenzio del file, taglio (`p14:trim`) rispettato con `currentTime` e `timeupdate`, uscita con la slide; con `prefers-reduced-motion` un video non parte da solo; un formato che il sistema non sa riprodurre mostra il poster con il motivo; i media collegati a un indirizzo, online o che il modello non legge restano forme opache. «Inserisci video…» e «Inserisci audio…» (selettore di file come per le immagini; video .mp4 e .m4v, audio .mp3, .m4a e .wav, controllati su estensione, primi byte e 32 MiB) incorporano il file con il suo poster (primo fotogramma, o un'icona disegnata dal codice per il suono) e il riquadro Formato ha la sezione Riproduzione (prova del suono o del video, avvio, ripetizione, volume, silenzio; il taglio si legge ma non si modifica)"
+    workbench:
+      status: yes
+      note: "lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce un suono .wav del vault in una presentazione, controlla il riquadro Riproduzione e l'elemento `<audio>`, salva, riapre il file e ritrova il suono con le sue opzioni; per il video si verifica la forma e il file, non la riproduzione (il browser di prova non ha i codec H.264)"
+    tests:
+      desktop:
+        - packages/workbench/src/deck/mediaOps.test.ts
+        - packages/workbench/src/deck/MediaPlayer.test.tsx
+        - packages/workbench/src/deck/model.test.ts
+        - packages/workbench/src/deck/FormatPane.test.tsx
+        - packages/workbench/src/deck/Present.test.tsx
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: decks.charts
+    title: Grafici nelle slide - resa, inserimento, tipo, titoli e tabella dei dati
+    desktop:
+      status: yes
+      commands: [deck:insert-chart, deck:chart-options]
+      note: "i grafici del file (`kind: chart`, ADR-0081) sono disegnati sul palco, nelle miniature, in presentazione e nel PDF dal componente SVG condiviso con il foglio (`ChartSvg`, in un chunk caricato a richiesta) con l'inchiostro, la carta e i sei colori d'accento del tema della presentazione; «Grafico» della barra apre la galleria dei tipi (colonne, barre, linee, aree, torta e anello, dispersione, ognuno disegnato coi dati d'esempio) e inserisce un grafico con una tabella iniziale; il riquadro Formato ha la sezione Grafico con tipo, titolo, titoli degli assi, legenda e l'editor della tabella dei dati (griglia di categorie e serie, righe e serie da aggiungere e togliere; la tabella segue il cambio di tipo, per esempio da colonne a dispersione), che il motore scrive nel grafico e nella sua cartella di lavoro incorporata; un grafico che il motore non modifica (combinato, senza cartella di lavoro) dice il motivo e si può spostare, ridimensionare, eliminare e titolare; copia, incolla e duplica fanno un grafico nuovo dalla tabella"
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce un grafico a colonne, ne cambia un dato e il tipo, salva, riapre il file e ritrova tipo e dati'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/chartOps.test.ts
+        - packages/workbench/src/deck/chartModel.test.ts
+        - packages/workbench/src/deck/ChartPane.test.tsx
+        - packages/workbench/src/deck/DeckView.test.tsx
+        - packages/workbench/src/deck/commands.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: decks.master
+    title: Schema diapositiva - master, layout, segnaposto e stili del testo
+    desktop:
+      status: yes
+      commands:
+        [
+          deck:master-view,
+          deck:master-close,
+          deck:layout-add,
+          deck:layout-duplicate,
+          deck:layout-rename,
+          deck:layout-delete,
+          deck:layout-move-up,
+          deck:layout-move-down,
+          deck:placeholder-add,
+          deck:master-text-styles,
+        ]
+      note: "la vista «Schema diapositiva» (ADR-0087; `deck:master-view`, chiusura con «Chiudi la vista schema») mostra a sinistra il master e i suoi layout con la miniatura (si scelgono, si trascinano per riordinarli, si aggiungono, duplicano, rinominano ed eliminano), al centro la parte sul palco con maniglie, guide e testo in posto delle slide, a destra Formato, Selezione e «Stili del testo»; si modificano sfondo (o «segui il master»), forme, segnaposto (si aggiungono per tipo: titolo, sottotitolo, testo, contenuto, immagine, tabella, data, piè di pagina, numero di slide; posizione, dimensione, testo di suggerimento, tipo), «mostra le forme del master» e, per titolo, testo e altro, i nove livelli di dimensione, grassetto, corsivo, colore, carattere, allineamento, rientri, elenco, interlinea e spaziature (`Master.tree`, `Master.textStyles`, `Layout.tree`, e l'elenco `layouts` con `duplicateOf` come operazione sui layout); un layout in uso da una slide non si elimina (messaggio tradotto con il numero di slide), un master o un layout in sola lettura mostra il motivo e si blocca; la cronologia di annullamento è quella della presentazione (un solo annulla, anche passando dalla vista slide alla vista schema) e il deck restituito dal salvataggio dà ai layout nuovi il nome della parte, ai segnaposto gli id e alle slide la geometria ereditata nuova"
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) apre la vista schema, duplica e rinomina un layout aggiungendo un segnaposto, assegna il layout a una slide, salva, riapre il file e ritrova il layout, il segnaposto e la slide che lo usa'
+    tests:
+      desktop:
+        - packages/workbench/src/deck/schema.test.ts
+        - packages/workbench/src/deck/MasterView.test.tsx
+        - packages/workbench/src/deck/store.test.ts
+        - packages/workbench/src/deck/model.test.ts
+        - packages/workbench/src/deck/commands.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
   - id: cad.edit
     title: Disegni tecnici su file .dxf
     desktop:
@@ -2537,7 +3115,7 @@ features:
           CadAPI.Snap,
           CadAPI.Undo,
         ]
-      commands: [cad:new, cad:export-svg, cad:export-pdf]
+      commands: [cad:new, cad:export-svg, cad:export-pdf, cad:export-png]
       note: "il flag `cad` del profilo (spento di default) accende `cad:new` e l'apertura dei file `.dxf` in una scheda (ADR-0074, ADR-0078): il motore 2D (DXF, comandi, snap, selezione) è Go, la UI disegna su canvas"
     workbench:
       status: yes
@@ -2556,6 +3134,841 @@ features:
         - packages/workbench/src/office/office.test.tsx
         - packages/workbench/src/office/exportCommands.test.ts
         - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.draw
+    title: 'Primitive di disegno tecnico: ellisse, punto, spline, poligono, MTEXT, XLINE, RAY e cerchi/archi per costruzione'
+    desktop:
+      status: yes
+      commands:
+        [
+          cad:line,
+          cad:pline,
+          cad:circle,
+          cad:arc,
+          cad:rect,
+          cad:text,
+          cad:ellipse,
+          cad:point,
+          cad:spline,
+          cad:polygon,
+          cad:mtext,
+          cad:xline,
+          cad:ray,
+        ]
+      bindings: [CadAPI.Construct]
+      note: 'strumenti come macchine a stati pure (tools.ts, toolsDraw.ts) con anteprima e prompt; CIRCLE 2P/3P/TTR e ARC 3P passano da CadAPI.Construct (anteprima delle soluzioni, TTR sceglie la più vicina); il frontend disegna in modo ottimistico e manda un solo comando al rilascio'
+    workbench:
+      status: yes
+      note: 'gli stessi strumenti sul core WebAssembly; la matrice e2e (`office.spec.ts`) traccia ellisse, poligono e un cerchio per tre punti dalla riga di comando e li ritrova dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.modify
+    title: 'Modifica del disegno tecnico: TRIM, EXTEND, FILLET, CHAMFER, MIRROR, STRETCH, BREAK, JOIN, EXPLODE'
+    desktop:
+      status: yes
+      commands:
+        [
+          cad:move,
+          cad:copy,
+          cad:rotate,
+          cad:scale,
+          cad:erase,
+          cad:offset,
+          cad:trim,
+          cad:extend,
+          cad:fillet,
+          cad:chamfer,
+          cad:mirror,
+          cad:stretch,
+          cad:break,
+          cad:join,
+          cad:explode,
+          cad:edit-text,
+          cad:repeat,
+        ]
+      note: 'gli strumenti di modifica sono macchine a stati pure con anteprima, prompt con opzioni cliccabili e digitabili; Patch.Skipped è mostrato sulla riga di comando; menu contestuale sul disegno (ripeti, annulla, Invio/Esc, copia/sposta/ruota/cancella, proprietà)'
+    workbench:
+      status: yes
+      note: 'gli stessi strumenti sul core WebAssembly; la matrice e2e (`office.spec.ts`) taglia, raccorda e specchia linee dalla riga di comando e dalle selezioni col mouse, e ritrova il risultato dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.measure
+    title: 'Misure sul disegno tecnico: DIST, AREA, LIST, ID'
+    desktop:
+      status: yes
+      commands: [cad:dist, cad:area, cad:list, cad:id]
+      bindings: [CadAPI.Measure]
+      note: 'il risultato di CadAPI.Measure è scritto sulla riga di comando, con il pulsante «Copia»; vale anche in un disegno in sola lettura'
+    workbench:
+      status: yes
+      note: 'la stessa misura sul core WebAssembly; la matrice e2e (`office.spec.ts`) misura una distanza dalla riga di comando'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - packages/workbench/src/cad/measureText.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.view
+    title: Zoom finestra e precedente, esportazione PNG del disegno tecnico
+    desktop:
+      status: yes
+      commands: [cad:zoom, cad:zoom-extents, cad:zoom-previous, cad:zoom-window]
+      note: "ZOOM W (finestra) e ZOOM P (precedente) dalla barra, dalla riga di comando e dal registro; l'azione png dell'esportazione salva il canvas con ExportAPI.SaveFile (image/png)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) esegue ZOOM W e ZOOM P'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - packages/workbench/src/cad/viewport.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.grips
+    title: Grip degli oggetti selezionati del disegno tecnico
+    desktop:
+      status: yes
+      bindings: [CadAPI.Grips]
+      note: "con una selezione i grip (CadAPI.Grips) sono sull'overlay; un clic su un grip lo rende caldo, il trascinamento mostra l'anteprima e al rilascio parte un solo setGeometry; Esc annulla"
+    workbench:
+      status: yes
+      note: 'gli stessi grip sul core WebAssembly; la matrice e2e (`office.spec.ts`) trascina il grip di una linea e ne verifica la lunghezza con LIST'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - packages/workbench/src/cad/grips.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.snap
+    title: Snap a oggetti, tracciamento polare e ortho del disegno tecnico
+    desktop:
+      status: yes
+      bindings: [CadAPI.SnapWith]
+      note: 'modalità quadrante, perpendicolare, tangente, nodo, inserimento, estensione e parallelo (CadAPI.SnapWith con il punto di partenza e le linee sfiorate) dal menu Snap della barra di stato; F3 attiva o disattiva tutto, Tab scorre i candidati, un marcatore per tipo; tracciamento polare (F10, incremento 15, 30, 45 o 90 gradi) ed ortho (F8) si escludono'
+    workbench:
+      status: yes
+      note: 'lo stesso snap sul core WebAssembly; la matrice e2e (`office.spec.ts`) misura una distanza con il primo punto agganciato al punto medio (DIST, snap entro la tolleranza)'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - packages/workbench/src/cad/geometry.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.layers
+    title: Gestione completa dei layer del disegno tecnico
+    desktop:
+      status: yes
+      note: 'nuovo, rinomina, colore ACI, linetype, lineweight, corrente, visibile, blocca, congela e scongela, elimina e purge; gli errori del motore (layer-in-use, layer-current, layer-protected) sono tradotti dal codice'
+    workbench:
+      status: yes
+      note: 'gli stessi pannelli sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea un layer, lo rinomina dal pannello e lo ritrova dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.properties
+    title: Proprietà modificabili e testo del disegno tecnico
+    desktop:
+      status: yes
+      note: 'il pannello Proprietà imposta layer, colore ACI o true color, linetype e lineweight della selezione (valori misti indicati) con setProps; il testo di TEXT e MTEXT si modifica con doppio clic, dal pulsante del pannello o da DDEDIT (setText)'
+    workbench:
+      status: yes
+      note: 'le stesse proprietà sul core WebAssembly; la matrice e2e (`office.spec.ts`) cambia il colore di una linea in ACI 1 dal pannello Proprietà e lo ritrova dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - apps/desktop/internal/office/cad/modify_test.go
+        - apps/desktop/internal/office/cad/tools_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.hatch
+    title: 'Tratteggio del disegno tecnico: HATCH da un punto interno o dagli oggetti chiusi, pattern, scala e angolo, modifica dal pannello Proprietà'
+    desktop:
+      status: yes
+      commands: [cad:hatch]
+      note: "HATCH (H, BH) da un punto interno (l'area chiusa la trova il motore) o dagli oggetti chiusi selezionati; il pannello del tratteggio ha la galleria dei pattern disegnata su canvas, scala e angolo, e vale anche per un tratteggio selezionato (setHatch); errore hatch-no-boundary tradotto"
+    workbench:
+      status: yes
+      note: 'lo stesso tratteggio sul core WebAssembly; la matrice e2e (`office.spec.ts`) tratteggia un rettangolo da un punto interno e ritrova il tratteggio dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsThirdWave.test.ts
+        - packages/workbench/src/cad/HatchPanel.test.tsx
+        - packages/workbench/src/cad/hatchPreview.test.ts
+        - apps/desktop/internal/office/cad/wave3_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.dimension
+    title: 'Quote del disegno tecnico: DIMLINEAR, DIMALIGNED, DIMANGULAR, DIMRADIUS, DIMDIAMETER, DIMORDINATE, testo sostitutivo, stile corrente e grip'
+    desktop:
+      status: yes
+      commands:
+        [
+          cad:dimlinear,
+          cad:dimaligned,
+          cad:dimangular,
+          cad:dimradius,
+          cad:dimdiameter,
+          cad:dimordinate,
+        ]
+      note: 'le sei quote come macchine a stati pure con anteprima (alias DLI, DAL, DAN, DRA, DDI, DOR); opzione Testo (<> è la misura), selettore dello stile quota corrente nella barra (setDimStyle), testo sostitutivo e stile dal pannello Proprietà (setDimText), grip delle quote con setGeometry'
+    workbench:
+      status: yes
+      note: 'le stesse quote sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea una quota lineare dalla riga di comando e la ritrova dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsThirdWave.test.ts
+        - packages/workbench/src/cad/CadPanels.test.tsx
+        - apps/desktop/internal/office/cad/wave3_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.block
+    title: 'Blocchi del disegno tecnico: BLOCK, INSERT, palette dei blocchi e attributi'
+    desktop:
+      status: yes
+      commands: [cad:block, cad:insert, cad:blocks]
+      note: "BLOCK (nome, punto base, modalità conserva/converti/elimina) e INSERT (scala, rotazione, valori degli attributi chiesti uno a uno) sulla riga di comando; la palette Blocchi (Mod-Alt-b) elenca Info.blocks con un'anteprima del riquadro e inserisce; gli attributi di un insert si modificano dal pannello Proprietà o con il doppio clic (setAttribute); errori block-exists e nome non valido tradotti"
+    workbench:
+      status: yes
+      note: 'gli stessi blocchi sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea un blocco, lo inserisce con un attributo e ritrova entrambi dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsThirdWave.test.ts
+        - packages/workbench/src/cad/BlocksPalette.test.tsx
+        - packages/workbench/src/cad/CadPanels.test.tsx
+        - apps/desktop/internal/office/cad/wave3_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.array
+    title: 'Serie del disegno tecnico: ARRAYRECT e ARRAYPOLAR'
+    desktop:
+      status: yes
+      commands: [cad:arrayrect, cad:arraypolar]
+      note: "serie rettangolare (righe, colonne, distanze) e polare (centro, numero, angolo, ruota gli elementi) con AR, ARRAYRECT e ARRAYPOLAR; sono copie, non associative; oltre i limiti del motore l'errore è tradotto"
+    workbench:
+      status: yes
+      note: 'le stesse serie sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea una serie polare e ne ritrova gli elementi dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsThirdWave.test.ts
+        - apps/desktop/internal/office/cad/wave3_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.draworder
+    title: 'Ordine di visualizzazione del disegno tecnico: DRAWORDER'
+    desktop:
+      status: yes
+      commands: [cad:draworder, cad:draworder-front, cad:draworder-back]
+      note: 'DRAWORDER (DR) davanti, dietro, sopra o sotto un altro oggetto, dalla riga di comando, dal registro e dal menu contestuale del disegno; Patch.Reordered rilegge il viewport'
+    workbench:
+      status: yes
+      note: "lo stesso ordine sul core WebAssembly; la matrice e2e (`office.spec.ts`) porta un tratteggio dietro il rettangolo e ritrova l'ordine dopo la riapertura"
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsThirdWave.test.ts
+        - apps/desktop/internal/office/cad/wave3_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.matchprop
+    title: 'Copia proprietà del disegno tecnico: MATCHPROP'
+    desktop:
+      status: yes
+      commands: [cad:matchprop]
+      note: 'MATCHPROP (MA) legge layer, colore, linetype e lineweight di un oggetto con CadAPI.Describe e li applica agli altri con setProps'
+    workbench:
+      status: yes
+      note: "la stessa copia sul core WebAssembly; la matrice e2e (`office.spec.ts`) copia il colore di una linea su un'altra e lo ritrova dopo la riapertura"
+    tests:
+      desktop:
+        - packages/workbench/src/cad/CadView.test.tsx
+        - packages/workbench/src/cad/tools.test.ts
+        - packages/workbench/src/cad/commandParser.test.ts
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsThirdWave.test.ts
+        - apps/desktop/internal/office/cad/wave3_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: cad.layouts
+    title: 'Layout, spazio carta e viewport del disegno tecnico (ADR-0084)'
+    desktop:
+      status: yes
+      commands:
+        [
+          cad:viewport-add,
+          cad:layout-new,
+          cad:layout-rename,
+          cad:layout-copy,
+          cad:layout-delete,
+          cad:viewport-scale,
+          cad:viewport-freeze,
+        ]
+      bindings: [CadAPI.QueryLayout]
+      note: 'le schede dei layout sotto il disegno (Modello e un layout per scheda; dal menu della scheda: nuovo, rinomina, copia, elimina); la vista del layout disegna il foglio, i margini, i viewport (il modello già in scala, ritagliato e senza i layer congelati nel viewport, da CadAPI.QueryLayout) e le entità del foglio; MVIEW (MV) crea un viewport con due angoli; un viewport si seleziona, si porta in scala (elenco standard o N:M), si centra, si ruota, si blocca, si spegne e si elimina dal pannello; il pannello dei layer ha la colonna «Nel viewport» che congela i layer per viewport; con un doppio clic si entra nel viewport (rotella e trascinamento col tasto centrale cambiano la sua vista, un solo setViewport a gesto concluso)'
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea un layout con un viewport in scala 1:50, congela un layer nel viewport e ritrova tutto dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/layout.test.ts
+        - packages/workbench/src/cad/CadView.fourthWave.test.tsx
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsFourthWave.test.ts
+        - apps/desktop/internal/office/cad/layout_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: cad.plot
+    title: 'Imposta pagina e stampa in scala del disegno tecnico (ADR-0084)'
+    desktop:
+      status: yes
+      commands: [cad:plot]
+      bindings: [CadAPI.Plot]
+      note: "il dialogo «Imposta pagina / Stampa» (Ctrl+Alt+P, comando `cad:plot`, azione PDF di `cad:export-pdf`) sceglie il formato (da `Info.paperSizes` o in millimetri), l'orientamento, i margini, l'area (layout, estensioni, limiti, ultima vista o una finestra disegnata sullo schermo), la scala (adatta, standard o N mm = M unità), gli spessori fisici, il colore, i grigi o il monocromatico e mostra l'anteprima della pagina; da un layout salva anche l'impostazione di pagina (`setPageSetup`); `CadAPI.Plot` risponde con un SVG in millimetri che il livello di stampa mette in una pagina con `@page { size }` del foglio. Limite dichiarato: la misura esatta dipende dal dialogo di stampa della WebView (100%, non «adatta alla pagina»)"
+    workbench:
+      status: yes
+      note: "lo stesso SVG in millimetri dal core WebAssembly; la matrice e2e (`office.spec.ts`) stampa da un layout e verifica che il livello di stampa abbia la pagina e l'SVG delle dimensioni del foglio"
+    tests:
+      desktop:
+        - packages/workbench/src/cad/layout.test.ts
+        - packages/workbench/src/cad/PlotDialog.test.tsx
+        - packages/workbench/src/cad/CadView.fourthWave.test.tsx
+        - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/internal/office/cad/plot_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: cad.constraints
+    title: 'Vincoli geometrici del disegno tecnico (ADR-0085)'
+    desktop:
+      status: yes
+      commands:
+        [
+          cad:constraint-coincident,
+          cad:constraint-concentric,
+          cad:constraint-horizontal,
+          cad:constraint-vertical,
+          cad:constraint-parallel,
+          cad:constraint-perpendicular,
+          cad:constraint-tangent,
+          cad:constraint-equal,
+          cad:constraint-fix,
+          cad:constraints-show,
+          cad:constraint-delete,
+        ]
+      bindings: [CadAPI.Constraints]
+      note: "il pannello «Vincoli» elenca tipo, bersagli, valore e stato, i gradi di libertà dei gruppi e i conflitti, elimina un vincolo e mostra o nasconde i segni sul disegno; i nove strumenti geometrici (GCCOINCIDENT, GCCONCENTRIC, GCHORIZONTAL, GCVERTICAL, GCPARALLEL, GCPERPENDICULAR, GCTANGENT, GCEQUAL, GCFIX) scelgono gli oggetti con un clic o con un punto digitato e il motore sceglie le parti (estremo, centro, vertice, segmento); il trascinamento di un grip di una geometria vincolata passa da `solve` con `drag` (tenuto dove i vincoli lo permettono, altrimenti riportato al posto più vicino che li soddisfa), senza anteprima del solutore durante il gesto; un conflitto o un sistema non risolto si leggono nella riga di comando e nel pannello, tradotti dal codice (`constraint-conflict`, `constraint-unsolved`); un disegno con vincoli di AutoCAD mostra l'avviso nel banner. I vincoli di Clarae non interoperano con quelli di AutoCAD"
+    workbench:
+      status: yes
+      note: 'lo stesso solutore sul core WebAssembly; la matrice e2e (`office.spec.ts`) applica «orizzontale» e «distanza» a una linea, sposta un estremo e ritrova i vincoli rispettati dopo la riapertura'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/constraints.test.ts
+        - packages/workbench/src/cad/CadView.fourthWave.test.tsx
+        - packages/workbench/src/cad/commands.test.ts
+        - packages/workbench/src/cad/toolsFourthWave.test.ts
+        - apps/desktop/internal/office/cad/constraints_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: cad.dimconstraints
+    title: 'Vincoli dimensionali del disegno tecnico: distanza, raggio, angolo (ADR-0085)'
+    desktop:
+      status: yes
+      commands: [cad:constraint-distance, cad:constraint-radius, cad:constraint-angle]
+      bindings: [CadAPI.Constraints]
+      note: 'DCLINEAR e DCALIGNED (distanza di due punti o lunghezza di una linea), DCRADIUS e DCANGULAR prendono il valore digitato (Invio: la misura attuale; opzione Riferimento: mostra la misura e non guida); il valore si cambia nel pannello con `setConstraint`; il segno sul disegno porta il numero, fra parentesi se è di riferimento'
+    workbench:
+      status: yes
+      note: 'la stessa distanza sul core WebAssembly, provata dalla matrice e2e (`office.spec.ts`) con «distanza 50» su una linea'
+    tests:
+      desktop:
+        - packages/workbench/src/cad/constraints.test.ts
+        - packages/workbench/src/cad/toolsFourthWave.test.ts
+        - packages/workbench/src/cad/CadView.fourthWave.test.tsx
+        - apps/desktop/internal/office/cad/constraints_test.go
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+
+  - id: office.history
+    title: Annulla e ripristina nei documenti d'ufficio
+    desktop:
+      status: yes
+      commands: [office:undo, office:redo]
+      note: "comandi generici (ADR-0074): `office:undo` (Mod-z) e `office:redo` (Mod-Shift-z, Mod-y) agiscono sul documento della scheda attiva (foglio, documento, presentazione, disegno) tramite il controller che ogni vista registra; `deck:undo` e `deck:redo` restano come alias per le scorciatoie degli utenti; con la tastiera, in un qualsiasi campo di testo (cella, note, finestre di dialogo, palette, terminale; esclusa la riga di comando del disegno) la scorciatoia lascia il passo all'annulla nativo del campo, mentre dalla palette il comando agisce sempre sul documento in primo piano"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly: i controller sono registrati dalle stesse viste; la matrice e2e (`office.spec.ts`) annulla e ripristina con la scorciatoia'
+    tests:
+      desktop:
+        - packages/workbench/src/office/controller.test.ts
+        - packages/workbench/src/office/historyCommands.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.format
+    title: Formattazione delle celle, formati numerici e bordi nel foglio
+    desktop:
+      status: yes
+      commands:
+        [
+          sheet:bold,
+          sheet:italic,
+          sheet:underline,
+          sheet:strike,
+          sheet:format-cells,
+          sheet:number-general,
+          sheet:number-number,
+          sheet:number-currency,
+          sheet:number-accounting,
+          sheet:number-date,
+          sheet:number-time,
+          sheet:number-percent,
+          sheet:number-fraction,
+          sheet:number-scientific,
+          sheet:number-text,
+          sheet:decimals-more,
+          sheet:decimals-less,
+          sheet:align-left,
+          sheet:align-center,
+          sheet:align-right,
+          sheet:merge-center,
+          sheet:wrap,
+          sheet:indent-more,
+          sheet:indent-less,
+          sheet:border-all,
+          sheet:border-outside,
+          sheet:border-inside,
+          sheet:border-none,
+        ]
+      note: 'barra di formattazione (carattere, dimensione, B/I/U/S, colore del testo e di riempimento, bordi con lati, stile e colore, allineamento orizzontale e verticale, a capo, rientro, unisci e centra), formati numerici (selettore rapido, decimali, codice personalizzato) e dialogo Formato celle; tutto è il comando `setStyle` del motore Go, con lo stato attivo letto dallo stile della cella corrente (ADR-0080); Ctrl+B/I/U, Ctrl+1, Ctrl+Maiusc+1…6 e Ctrl+Maiusc+~ come negli altri fogli di calcolo (quelle già assegnate dal registro a editor e shell sono prese dalla griglia con il fuoco)'
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) applica grassetto, formato percentuale e riempimento a una cella, riapre il file e ritrova lo stile'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.test.tsx
+        - packages/workbench/src/sheet/format.test.ts
+        - packages/workbench/src/sheet/commands.test.ts
+        - packages/workbench/src/sheet/paint.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.layout
+    title: Dimensioni di righe e colonne, nascondi, zoom, formule e schede dei fogli
+    desktop:
+      status: yes
+      bindings: [SheetAPI.QueryFormulas]
+      commands:
+        [
+          sheet:autofit-columns,
+          sheet:autofit-rows,
+          sheet:hide-rows,
+          sheet:unhide-rows,
+          sheet:hide-columns,
+          sheet:unhide-columns,
+          sheet:zoom-in,
+          sheet:zoom-out,
+          sheet:zoom-reset,
+          sheet:show-formulas,
+          sheet:hide-sheet,
+          sheet:unhide-sheet,
+          sheet:tab-color,
+          sheet:move-sheet-left,
+          sheet:move-sheet-right,
+        ]
+      note: "trascinamento del bordo delle intestazioni per ridimensionare (`resize`), doppio clic per adattare al testo misurato con il canvas, nascondi e mostra righe e colonne con l'indicatore sulle intestazioni, zoom 50–200% sulla barra di stato, mostra formule (`QueryFormulas` del motore: le celle con formula portano il testo della formula), e schede dei fogli (trascinamento per riordinare, colore, nascondi, elenco dei nascosti); l'esportazione in PDF stampa la griglia usata con stili, bordi, larghezze e unioni (ADR-0080)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) ridimensiona una colonna, nasconde una riga e riordina le schede, poi riapre il file'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.test.tsx
+        - packages/workbench/src/sheet/model.test.ts
+        - packages/workbench/src/sheet/autofit.test.ts
+        - packages/workbench/src/sheet/printTable.test.ts
+        - packages/workbench/src/office/exporters.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.data
+    title: Filtro automatico, ordinamento su più chiavi e rimozione dei duplicati
+    desktop:
+      status: yes
+      bindings: [SheetAPI.FilterValues]
+      commands:
+        [
+          sheet:filter,
+          sheet:filter-clear,
+          sheet:sort,
+          sheet:sort-asc,
+          sheet:sort-desc,
+          sheet:remove-duplicates,
+        ]
+      note: "comando Filtro (Ctrl+Maiusc+L) con i pulsanti a tendina sulle intestazioni (ricerca, elenco dei valori con caselle, ordina, condizioni con e/o, rimuovi); un criterio che il motore non valuta è mostrato come tale e non si modifica; dialogo Ordina con più livelli e per righe o colonne; Rimuovi duplicati con l'esito (ADR-0080)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) filtra un elenco per valore, ordina e rimuove i duplicati'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.test.tsx
+        - packages/workbench/src/sheet/data.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.find
+    title: Cerca e sostituisci nel foglio
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Find]
+      note: "la barra di ricerca condivisa (FindBar) sul controller del foglio: `Find` del motore elenca le celle in ordine di lettura, naviga e seleziona, sostituisci e sostituisci tutto sono il comando `replace` (un solo passo di annullamento) con l'esito (celle sostituite e lasciate stare); i comandi sono `office:find` e `office:replace` (feature `office.find`)"
+    workbench:
+      status: yes
+      note: 'lo stesso motore sul core WebAssembly; la matrice e2e (`office.spec.ts`) cerca e sostituisce un testo'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.test.tsx
+        - packages/workbench/src/sheet/find.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.functions
+    title: Inserisci funzione e aiuto sugli argomenti
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Functions]
+      commands: [sheet:insert-function]
+      note: "dialogo con categorie e ricerca dal catalogo del motore (`Functions`) e, mentre si scrive una formula, la firma della funzione corrente con l'argomento evidenziato sotto la barra della formula (separatore di elenco della lingua); descrizioni brevi tradotte per le funzioni principali"
+    workbench:
+      status: yes
+      note: 'lo stesso catalogo sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce una funzione dal dialogo'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.test.tsx
+        - packages/workbench/src/sheet/signature.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.names
+    title: 'Nomi definiti: gestione, definizione dalla selezione e casella dei riferimenti'
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Names]
+      commands: [sheet:names-manager, sheet:define-name]
+      note: 'dialogo Gestione nomi (elenco con filtro, nuovo, modifica, elimina, rinomina che riscrive le formule, ambito cartella o foglio, commento, vai a), «Definisci nome dalla selezione» (Ctrl+Maiusc+F3) e la casella dei riferimenti che accetta e mostra i nomi; un nome può riferirsi a un intervallo, una costante o una formula, anche LAMBDA richiamata come Nome(3); sono i comandi `defineName`, `renameName` e `deleteName` del motore Go, un solo passo di annullamento (ADR-0080)'
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) definisce un nome, lo usa in una formula, salva, riapre il file e ritrova il nome e il risultato'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.rules.test.tsx
+        - packages/workbench/src/sheet/names.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.validation
+    title: 'Convalida dei dati: regole, tendina nella cella, avviso al commit e cerchi'
+    desktop:
+      status: yes
+      bindings: [SheetAPI.ValidationList, SheetAPI.CheckValue, SheetAPI.InvalidCells]
+      commands: [sheet:validation, sheet:circle-invalid, sheet:clear-circles]
+      note: 'dialogo Convalida dei dati (tipo, operatore, valori o intervallo, messaggio di input mostrato come suggerimento alla selezione, avviso di errore stop, avviso o informazione), tendina nella cella per gli elenchi (anche con Alt+Giù), `CheckValue` al commit di ciò che si scrive (stop rifiuta e lascia in modifica, avviso chiede, informazione informa) e «Cerchia i dati non validi» con «Cancella cerchi» disegnati sulla griglia (ADR-0080)'
+    workbench:
+      status: yes
+      note: 'la stessa convalida sul core WebAssembly; la matrice e2e (`office.spec.ts`) imposta un elenco, sceglie un valore dalla tendina, vede rifiutare un valore fuori elenco, salva e riapre il file'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.rules.test.tsx
+        - packages/workbench/src/sheet/validation.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.cf
+    title: 'Formattazione condizionale: regole rapide, gestione delle regole e resa sulla griglia'
+    desktop:
+      status: yes
+      bindings: [SheetAPI.CfRules]
+      commands:
+        [
+          sheet:cf-rules,
+          sheet:cf-clear,
+          sheet:cf-greater,
+          sheet:cf-less,
+          sheet:cf-between,
+          sheet:cf-equal,
+          sheet:cf-text,
+          sheet:cf-date,
+          sheet:cf-duplicates,
+          sheet:cf-top,
+          sheet:cf-bottom,
+          sheet:cf-top-percent,
+          sheet:cf-bottom-percent,
+          sheet:cf-above-average,
+          sheet:cf-below-average,
+          sheet:cf-data-bars,
+          sheet:cf-color-scale,
+          sheet:cf-icon-set,
+        ]
+      note: 'menu rapido (evidenzia maggiori, minori, tra, uguali, testo, date, duplicati; primi e ultimi N o %; sopra e sotto la media; barre dei dati, scale di colori, set di icone), dialogo Gestione regole (per foglio o selezione, nuova, modifica, elimina, sposta su e giù, interrompi se vera; le regole che il motore non valuta sono mostrate come tali) e resa su canvas di riempimento, colore, stile, barre e icone disegnate; la valutazione è del motore Go (ADR-0080)'
+    workbench:
+      status: yes
+      note: 'la stessa valutazione sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea una regola «maggiore di», vede la cella evidenziata, salva e riapre il file ritrovando la regola'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.rules.test.tsx
+        - packages/workbench/src/sheet/cf.test.ts
+        - packages/workbench/src/sheet/paint.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.notes
+    title: 'Note delle celle: indicatore, suggerimento, nuova, modifica, elimina e mostra'
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Notes]
+      commands: [sheet:note-edit, sheet:note-delete, sheet:note-toggle]
+      note: "indicatore rosso nell'angolo della cella, suggerimento al passaggio e alla selezione, nuova e modifica (Maiusc+F2), elimina e mostra o nascondi dal menu contestuale e dai comandi, note visibili disegnate sopra la griglia; un commento a thread è mostrato in sola lettura e non si modifica (ADR-0080)"
+    workbench:
+      status: yes
+      note: "le stesse note sul core WebAssembly; la matrice e2e (`office.spec.ts`) aggiunge una nota, salva e riapre il file ritrovando l'indicatore e il testo"
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/SheetView.rules.test.tsx
+        - packages/workbench/src/sheet/notes.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+  - id: sheets.charts
+    title: 'Grafici nel foglio: resa, inserimento, modifica, sposta e ridimensiona'
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Charts, SheetAPI.ChartData]
+      commands: [sheet:chart-insert, sheet:chart-edit, sheet:chart-delete]
+      note: "i grafici del file si disegnano sopra la griglia con un componente SVG solo (colonne, barre, linee, aree, torta, anello, dispersione, combinati in sola resa, legenda, assi, titoli; quelli che il modello non disegna sono un riquadro con il motivo); si inseriscono dalla selezione con la galleria dei tipi e l'anteprima, si spostano e si ridimensionano trascinando o con la tastiera (`moveChart`), si cambiano nel riquadro (tipo, titolo, legenda, assi, serie con intervalli e colore: `setChart`) e si eliminano; i valori seguono le celle (`ChartData`); la stampa del foglio li include (ADR-0081)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) inserisce un grafico dalla selezione, ne cambia il tipo, salva, riapre il file e lo ritrova'
+    tests:
+      desktop:
+        - packages/workbench/src/office/chart/layout.test.ts
+        - packages/workbench/src/office/chart/ChartSvg.test.tsx
+        - packages/workbench/src/sheet/objects.test.ts
+        - packages/workbench/src/sheet/SheetView.objects.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.sparklines
+    title: Sparkline nelle celle del foglio (lettura e resa)
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Sparklines]
+      note: 'le sparkline del file (linea, colonna, vittoria/sconfitta, con colori, estremi, marcatori e asse) sono disegnate nella cella dalla griglia su canvas con la cache delle celle e seguono i valori; si leggono, si mostrano e si spostano con le celle, creazione e modifica restano fuori (ADR-0081, decisione 3)'
+    workbench:
+      status: yes
+      note: 'le stesse sparkline sul core WebAssembly; la matrice e2e (`office.spec.ts`) apre un file con una sparkline e la ritrova disegnata nella cella'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/sparkline.test.ts
+        - packages/workbench/src/sheet/paint.test.ts
+        - packages/workbench/src/sheet/SheetView.objects.test.tsx
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: sheets.pivot
+    title: 'Tabelle pivot nel foglio: inserimento, campi, aggiornamento'
+    desktop:
+      status: yes
+      bindings: [SheetAPI.Pivots]
+      commands:
+        [
+          sheet:pivot-insert,
+          sheet:pivot-fields,
+          sheet:pivot-refresh,
+          sheet:pivot-refresh-all,
+          sheet:pivot-delete,
+        ]
+      note: "si crea una tabella pivot dalla selezione (in un foglio nuovo o in una cella), il riquadro Campi mette i campi in filtri, colonne, righe e valori (con funzione, nome e formato), ordina, nasconde voci, sceglie la voce del filtro di pagina e accende i totali, tutto con tastiera e select; «Aggiorna» e «Aggiorna tutto» ricalcolano dalla sorgente, che cambiata dopo l'ultimo aggiornamento è segnalata (`stale`); una pivot con `readOnlyReason` mostra il motivo e non cambia; le sue celle sono protette con un messaggio (ADR-0082)"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly; la matrice e2e (`office.spec.ts`) crea una pivot da un intervallo, cambia un campo, cambia la sorgente e la aggiorna, salva e riapre il file ritrovandola'
+    tests:
+      desktop:
+        - packages/workbench/src/sheet/objects.test.ts
+        - packages/workbench/src/sheet/SheetView.objects.test.tsx
+        - packages/workbench/src/sheet/commands.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: office.find
+    title: Cerca e sostituisci nei documenti d'ufficio
+    desktop:
+      status: yes
+      commands: [office:find, office:replace]
+      note: "comandi generici (ADR-0074): `office:find` e `office:replace` (Ctrl+Alt+F; Cmd+H nasconde l'app su macOS) agiscono sul documento della scheda attiva tramite il controller che ogni vista registra (`openFind`, `find`) e mostrano la barra condivisa; Ctrl+F è preso dalla vista con il fuoco, perché il registro lo assegna già alla ricerca dell'editor di note"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly: la vista del foglio registra il controller; la matrice e2e (`office.spec.ts`) apre la barra con la scorciatoia'
+    tests:
+      desktop:
+        - packages/workbench/src/office/findCommands.test.tsx
+        - packages/workbench/src/office/ui/ui.test.tsx
+        - packages/workbench/src/deck/find.test.ts
+        - apps/desktop/frontend/e2e/office.spec.ts
+      workbench:
+        - apps/desktop/frontend/e2e/office.spec.ts
+        - web/src/workbench/office.test.ts
+
+  - id: office.clipboard
+    title: Copia, taglia e incolla nei documenti d'ufficio
+    desktop:
+      status: yes
+      commands: [office:copy, office:cut, office:paste]
+      note: "comandi generici (ADR-0074, ADR-0080): `office:copy`, `office:cut` e `office:paste` agiscono sul documento della scheda attiva tramite l'appunti interno che la vista registra (nella presentazione: forme e slide, anche tra presentazioni aperte, con id nuovi e le immagini che viaggiano con i loro byte); le scorciatoie Ctrl/Cmd+C, X e V sono quelle native e del palco, per questo i comandi non hanno una scorciatoia propria"
+    workbench:
+      status: yes
+      note: 'gli stessi comandi sul core WebAssembly: il controller è registrato dalla stessa vista; la matrice e2e (`office.spec.ts`) copia e incolla una forma con la scorciatoia'
+    tests:
+      desktop:
+        - packages/workbench/src/office/clipboardCommands.test.tsx
+        - packages/workbench/src/deck/clipboard.test.ts
         - apps/desktop/frontend/e2e/office.spec.ts
       workbench:
         - apps/desktop/frontend/e2e/office.spec.ts

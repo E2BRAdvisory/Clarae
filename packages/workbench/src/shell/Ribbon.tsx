@@ -10,6 +10,7 @@ import {
   runCommand,
 } from '../commands/registry';
 import { getSceneController, subscribeSceneController } from '../drawing/actions/active';
+import { OFFICE_FLAG } from '../office/flags';
 import { exportersVersion, subscribeExporters } from '../office/exporters';
 import { featureOn, useManaged } from '../state/managed';
 import { selectActivePath, useAppStore } from '../state/store';
@@ -31,10 +32,10 @@ const ITEMS: Item[] = [
   { command: 'bases:new', icon: 'table' },
   { command: 'marp:new', icon: 'slides' },
   // the office documents (ADR-0074): reserved flags, off until the release that turns them on
-  { command: 'sheet:new', icon: 'grid', flag: Feature.Sheets },
-  { command: 'textdoc:new', icon: 'note', flag: Feature.Documents },
-  { command: 'deck:new', icon: 'pptx', flag: Feature.Decks },
-  { command: 'cad:new', icon: 'cube', flag: Feature.Cad },
+  { command: 'sheet:new', icon: 'grid', flag: OFFICE_FLAG.sheet },
+  { command: 'textdoc:new', icon: 'note', flag: OFFICE_FLAG.textdoc },
+  { command: 'deck:new', icon: 'pptx', flag: OFFICE_FLAG.deck },
+  { command: 'cad:new', icon: 'cube', flag: OFFICE_FLAG.cad },
   // on by default; a profile can turn applications off (features.web_viewer)
   { command: 'app:new', icon: 'webapp', flag: Feature.WebViewer },
   { command: 'separator:insert', icon: 'separator', gap: true },
@@ -60,6 +61,7 @@ const EXPORTS: Partial<Record<EmbedKind, Item[]>> = {
   textdoc: [
     { command: 'textdoc:export-pdf', icon: 'pdf' },
     { command: 'textdoc:export-md', icon: 'note' },
+    { command: 'textdoc:export-html', icon: 'html' },
   ],
   deck: [{ command: 'deck:export-pdf', icon: 'pdf' }],
   cad: [

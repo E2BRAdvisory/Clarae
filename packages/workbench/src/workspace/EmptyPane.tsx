@@ -11,6 +11,7 @@ import {
   runCommand,
 } from '../commands/registry';
 import { ariaCombo } from '../editor/live/chrome/shortcuts';
+import { OFFICE_FLAG } from '../office/flags';
 import { Icon, type IconName } from '../shell/icons';
 import { featureOn, useManaged } from '../state/managed';
 import { useSettings } from '../state/settings';
@@ -25,10 +26,10 @@ const ITEMS: Item[] = [
   { command: 'canvas:new', icon: 'canvas', flag: Feature.Canvas },
   { command: 'drawing:new', icon: 'pencil', flag: Feature.Drawings },
   { command: 'marp:new', icon: 'slides', flag: Feature.Presentations },
-  { command: 'sheet:new', icon: 'grid', flag: Feature.Sheets },
-  { command: 'textdoc:new', icon: 'note', flag: Feature.Documents },
-  { command: 'deck:new', icon: 'pptx', flag: Feature.Decks },
-  { command: 'cad:new', icon: 'cube', flag: Feature.Cad },
+  { command: 'sheet:new', icon: 'grid', flag: OFFICE_FLAG.sheet },
+  { command: 'textdoc:new', icon: 'note', flag: OFFICE_FLAG.textdoc },
+  { command: 'deck:new', icon: 'pptx', flag: OFFICE_FLAG.deck },
+  { command: 'cad:new', icon: 'cube', flag: OFFICE_FLAG.cad },
   { command: 'app:new', icon: 'webapp', flag: Feature.WebViewer },
   { command: 'switcher:open', icon: 'search', gap: true },
 ];

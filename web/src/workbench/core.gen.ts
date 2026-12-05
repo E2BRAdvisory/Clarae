@@ -6,7 +6,7 @@
 // with a time limit (`coreClient(core, ms)`; 0 = no limit). The host never writes a service or
 // method name by hand: ESLint refuses them outside this file. A new binding appears here after
 // `task gen` (docs/desktop-web-sync.md, "Contratto degli eventi").
-import type { app, auth, bases, cad, cloudapi, composer, graph, history, importer, links, officeapi, presence, search, sheet, sync, updater, vault, webview } from '@clarae/workbench/wailsjs/models';
+import type { app, auth, bases, cad, calc, cloudapi, composer, graph, history, importer, links, officeapi, pptx, presence, search, sheet, sync, updater, vault, webview } from '@clarae/workbench/wailsjs/models';
 
 /** A model of the bindings as plain data: the core answers with JSON, not with model classes. */
 export type Data<T> = T extends (...args: never[]) => unknown
@@ -57,18 +57,25 @@ export interface CoreClient {
   readonly CadAPI: {
     Apply(arg1: string, arg2: Data<Array<cad.Op>>): Promise<Data<cad.Patch>>;
     Close(arg1: string): Promise<void>;
+    Constraints(arg1: string): Promise<Data<cad.ConstraintsResult>>;
+    Construct(arg1: string, arg2: Data<cad.ConstructRequest>): Promise<Data<cad.ConstructResult>>;
     Describe(arg1: string, arg2: Array<string>): Promise<Data<Array<cad.EntityInfo>>>;
     ExportSVG(arg1: string): Promise<string>;
+    Grips(arg1: string, arg2: Array<string>): Promise<Data<Array<cad.GripSet>>>;
     Info(arg1: string): Promise<Data<cad.Info>>;
+    Measure(arg1: string, arg2: Data<cad.MeasureRequest>): Promise<Data<cad.MeasureResult>>;
     New(): Promise<Data<officeapi.CadOpenResult>>;
     Open(arg1: string): Promise<Data<officeapi.CadOpenResult>>;
     OpenData(arg1: string): Promise<Data<officeapi.CadOpenResult>>;
     Pick(arg1: string, arg2: number, arg3: number, arg4: number): Promise<Data<Array<cad.PickHit>>>;
+    Plot(arg1: string, arg2: Data<cad.PlotRequest>): Promise<string>;
+    QueryLayout(arg1: string, arg2: Data<cad.LayoutQuery>): Promise<Data<cad.LayoutResult>>;
     QueryViewport(arg1: string, arg2: Data<cad.ViewportQuery>): Promise<Data<cad.ViewportResult>>;
     Redo(arg1: string): Promise<Data<cad.Patch>>;
     SelectBox(arg1: string, arg2: number, arg3: number, arg4: number, arg5: number, arg6: boolean): Promise<Array<string>>;
     Serialize(arg1: string): Promise<string>;
     Snap(arg1: string, arg2: number, arg3: number, arg4: Array<string>, arg5: number): Promise<Data<cad.SnapResult>>;
+    SnapWith(arg1: string, arg2: Data<cad.SnapRequest>): Promise<Data<cad.SnapResult>>;
     Undo(arg1: string): Promise<Data<cad.Patch>>;
   };
   readonly ComposerAPI: {
@@ -84,9 +91,11 @@ export interface CoreClient {
   readonly DocxAPI: {
     AddDocxImage(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.DocxAddedImage>>;
     CloseDocx(arg1: string): Promise<void>;
+    EditableCopy(arg1: string): Promise<Data<officeapi.DocxEditableCopy>>;
     OpenDocx(arg1: string): Promise<Data<officeapi.DocxOpenResult>>;
     ReadImage(arg1: string, arg2: string): Promise<Data<officeapi.DocxImage>>;
     SaveDocx(arg1: string, arg2: string): Promise<string>;
+    SaveDocxFull(arg1: string, arg2: Data<officeapi.DocxSaveInput>): Promise<string>;
   };
   readonly DrawingAPI: {
     ImportLegacy(arg1: string, arg2: string): Promise<string>;
@@ -137,10 +146,14 @@ export interface CoreClient {
     Kinds(): Promise<Array<string>>;
   };
   readonly PptxAPI: {
+    ApplyPptxTheme(arg1: string, arg2: string): Promise<Data<officeapi.PptxThemeResult>>;
     ClosePptx(arg1: string): Promise<void>;
     OpenPptx(arg1: string): Promise<Data<officeapi.PptxOpenResult>>;
+    PptxThemes(): Promise<Data<Array<pptx.ThemePreset>>>;
     ReadMedia(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.PptxMedia>>;
     SavePptx(arg1: string, arg2: string): Promise<Data<officeapi.PptxSaveResult>>;
+    SetPptxThemeColors(arg1: string, arg2: Record<string, string>): Promise<Data<officeapi.PptxThemeResult>>;
+    SetPptxThemeFonts(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.PptxThemeResult>>;
   };
   readonly PresenceAPI: {
     Move(arg1: string, arg2: string, arg3: Data<presence.Pos>): Promise<void>;
@@ -186,18 +199,32 @@ export interface CoreClient {
   readonly SheetAPI: {
     Apply(arg1: string, arg2: Data<Array<sheet.Op>>, arg3: Data<sheet.Window>): Promise<Data<sheet.Patch>>;
     Cell(arg1: string, arg2: string, arg3: number, arg4: number): Promise<Data<sheet.CellDetail>>;
+    CfRules(arg1: string, arg2: string, arg3: Data<sheet.Range>): Promise<Data<sheet.CfRuleSet>>;
+    ChartData(arg1: string, arg2: string): Promise<Data<sheet.ChartInfo>>;
+    Charts(arg1: string): Promise<Data<Array<sheet.ChartInfo>>>;
+    CheckValue(arg1: string, arg2: string, arg3: number, arg4: number, arg5: string): Promise<Data<sheet.CheckResult>>;
     Close(arg1: string): Promise<void>;
     ExportCSV(arg1: string, arg2: string, arg3: string): Promise<string>;
+    FilterValues(arg1: string, arg2: string, arg3: number): Promise<Data<sheet.FilterValueList>>;
+    Find(arg1: string, arg2: Data<sheet.FindQuery>): Promise<Data<Array<sheet.CellRef>>>;
+    Functions(): Promise<Data<Array<calc.FuncInfo>>>;
     ImportCSV(arg1: string, arg2: string, arg3: string): Promise<Data<officeapi.SheetOpened>>;
     Info(arg1: string): Promise<Data<sheet.Info>>;
+    InvalidCells(arg1: string, arg2: string, arg3: Data<sheet.Range>): Promise<Data<Array<sheet.CellPos>>>;
     Layout(arg1: string, arg2: string): Promise<Data<sheet.Layout>>;
+    Names(arg1: string): Promise<Data<Array<sheet.NameInfo>>>;
+    Notes(arg1: string, arg2: string): Promise<Data<Array<sheet.NoteInfo>>>;
     Open(arg1: string, arg2: string): Promise<Data<officeapi.SheetOpened>>;
+    Pivots(arg1: string, arg2: string): Promise<Data<Array<sheet.PivotInfo>>>;
     Query(arg1: string, arg2: string, arg3: number, arg4: number, arg5: number, arg6: number): Promise<Data<Array<sheet.RenderCell>>>;
+    QueryFormulas(arg1: string, arg2: string, arg3: number, arg4: number, arg5: number, arg6: number, arg7: boolean): Promise<Data<Array<sheet.RenderCell>>>;
     Redo(arg1: string, arg2: Data<sheet.Window>): Promise<Data<sheet.Patch>>;
     Serialize(arg1: string): Promise<string>;
     SetLocale(arg1: string, arg2: string): Promise<void>;
+    Sparklines(arg1: string, arg2: string): Promise<Data<sheet.SparklineSet>>;
     Styles(arg1: string, arg2: number): Promise<Data<Array<sheet.StyleDTO>>>;
     Undo(arg1: string, arg2: Data<sheet.Window>): Promise<Data<sheet.Patch>>;
+    ValidationList(arg1: string, arg2: string, arg3: number, arg4: number): Promise<Data<sheet.ValidationChoices>>;
   };
   readonly SyncAPI: {
     ConflictTexts(arg1: string, arg2: number): Promise<Data<app.ConflictTexts>>;
@@ -318,10 +345,10 @@ export const BINDINGS = {
   AIAPI: ['Cancel', 'SetKey', 'Start', 'Status'],
   AuthAPI: ['Login', 'Logout', 'ReregisterDevice', 'Status'],
   BasesAPI: ['Load', 'NewBaseContent', 'NewKanbanContent', 'NewTaskContent', 'Run', 'RunWithOptions', 'UpdateBase', 'UpdateProperties', 'UpdateProperty', 'UpdateView', 'WriteSource'],
-  CadAPI: ['Apply', 'Close', 'Describe', 'ExportSVG', 'Info', 'New', 'Open', 'OpenData', 'Pick', 'QueryViewport', 'Redo', 'SelectBox', 'Serialize', 'Snap', 'Undo'],
+  CadAPI: ['Apply', 'Close', 'Constraints', 'Construct', 'Describe', 'ExportSVG', 'Grips', 'Info', 'Measure', 'New', 'Open', 'OpenData', 'Pick', 'Plot', 'QueryLayout', 'QueryViewport', 'Redo', 'SelectBox', 'Serialize', 'Snap', 'SnapWith', 'Undo'],
   ComposerAPI: ['ApplyMerge', 'Extract', 'PlanMerge', 'SuggestTitle'],
   ConfigAPI: ['Effective', 'Refresh'],
-  DocxAPI: ['AddDocxImage', 'CloseDocx', 'OpenDocx', 'ReadImage', 'SaveDocx'],
+  DocxAPI: ['AddDocxImage', 'CloseDocx', 'EditableCopy', 'OpenDocx', 'ReadImage', 'SaveDocx', 'SaveDocxFull'],
   DrawingAPI: ['ImportLegacy', 'Preview', 'SavePreview', 'WriteExport'],
   ExportAPI: ['Print', 'SaveFile', 'SaveHTML'],
   GraphAPI: ['Build'],
@@ -330,13 +357,13 @@ export const BINDINGS = {
   LinksAPI: ['ApplyRename', 'Backlinks', 'Outgoing', 'PlanRename', 'Resolve', 'Suggest', 'UnlinkedMentions'],
   MCPAPI: ['Status'],
   OfficeAPI: ['Blank', 'Kinds'],
-  PptxAPI: ['ClosePptx', 'OpenPptx', 'ReadMedia', 'SavePptx'],
+  PptxAPI: ['ApplyPptxTheme', 'ClosePptx', 'OpenPptx', 'PptxThemes', 'ReadMedia', 'SavePptx', 'SetPptxThemeColors', 'SetPptxThemeFonts'],
   PresenceAPI: ['Move', 'Unwatch', 'Watch'],
   PropertiesAPI: ['Keys', 'Remove', 'Schema', 'SetType', 'Update'],
   SearchAPI: ['Explain', 'Query'],
   SettingsAPI: ['Capabilities', 'Get', 'Info', 'Set'],
   SharingAPI: ['AcceptShare', 'CreateCloudShare', 'CreateShare', 'DeclineShare', 'Invitations', 'ListShares', 'Mounts', 'OpenMount', 'RemoveGrant', 'RemoveMount', 'RevokeShare', 'SearchDirectoryGroups', 'SearchDirectoryUsers', 'SetGrant', 'Share', 'UpdateShare', 'VaultShares'],
-  SheetAPI: ['Apply', 'Cell', 'Close', 'ExportCSV', 'ImportCSV', 'Info', 'Layout', 'Open', 'Query', 'Redo', 'Serialize', 'SetLocale', 'Styles', 'Undo'],
+  SheetAPI: ['Apply', 'Cell', 'CfRules', 'ChartData', 'Charts', 'CheckValue', 'Close', 'ExportCSV', 'FilterValues', 'Find', 'Functions', 'ImportCSV', 'Info', 'InvalidCells', 'Layout', 'Names', 'Notes', 'Open', 'Pivots', 'Query', 'QueryFormulas', 'Redo', 'Serialize', 'SetLocale', 'Sparklines', 'Styles', 'Undo', 'ValidationList'],
   SyncAPI: ['ConflictTexts', 'Conflicts', 'CopyVerdict', 'DeleteCloudVault', 'Devices', 'History', 'Info', 'LinkExisting', 'LinkNew', 'ListCloudVaults', 'ListDeletedCloudVaults', 'RenameCloudVault', 'ResolveConflict', 'RestoreCloudVault', 'RestoreRevision', 'RetryUnsent', 'RevisionText', 'RevokeDevice', 'SetPaused', 'SetPollInterval', 'Status', 'SyncNow', 'Unlink', 'Unsent', 'Usage'],
   TagsAPI: ['List'],
   TemplatesAPI: ['Create', 'CreateFromTemplate', 'DailyAdjacent', 'DeclineMigration', 'Expand', 'List', 'Migrate', 'MigrationPlan', 'NewUnique', 'OpenDaily', 'ReadSettings', 'WriteSettings'],
@@ -397,18 +424,25 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
       return {
         Apply: (arg1: string, arg2: Data<Array<cad.Op>>) => call('CadAPI', 'Apply', [arg1, arg2]),
         Close: (arg1: string) => call('CadAPI', 'Close', [arg1]),
+        Constraints: (arg1: string) => call('CadAPI', 'Constraints', [arg1]),
+        Construct: (arg1: string, arg2: Data<cad.ConstructRequest>) => call('CadAPI', 'Construct', [arg1, arg2]),
         Describe: (arg1: string, arg2: Array<string>) => call('CadAPI', 'Describe', [arg1, arg2]),
         ExportSVG: (arg1: string) => call('CadAPI', 'ExportSVG', [arg1]),
+        Grips: (arg1: string, arg2: Array<string>) => call('CadAPI', 'Grips', [arg1, arg2]),
         Info: (arg1: string) => call('CadAPI', 'Info', [arg1]),
+        Measure: (arg1: string, arg2: Data<cad.MeasureRequest>) => call('CadAPI', 'Measure', [arg1, arg2]),
         New: () => call('CadAPI', 'New', []),
         Open: (arg1: string) => call('CadAPI', 'Open', [arg1]),
         OpenData: (arg1: string) => call('CadAPI', 'OpenData', [arg1]),
         Pick: (arg1: string, arg2: number, arg3: number, arg4: number) => call('CadAPI', 'Pick', [arg1, arg2, arg3, arg4]),
+        Plot: (arg1: string, arg2: Data<cad.PlotRequest>) => call('CadAPI', 'Plot', [arg1, arg2]),
+        QueryLayout: (arg1: string, arg2: Data<cad.LayoutQuery>) => call('CadAPI', 'QueryLayout', [arg1, arg2]),
         QueryViewport: (arg1: string, arg2: Data<cad.ViewportQuery>) => call('CadAPI', 'QueryViewport', [arg1, arg2]),
         Redo: (arg1: string) => call('CadAPI', 'Redo', [arg1]),
         SelectBox: (arg1: string, arg2: number, arg3: number, arg4: number, arg5: number, arg6: boolean) => call('CadAPI', 'SelectBox', [arg1, arg2, arg3, arg4, arg5, arg6]),
         Serialize: (arg1: string) => call('CadAPI', 'Serialize', [arg1]),
         Snap: (arg1: string, arg2: number, arg3: number, arg4: Array<string>, arg5: number) => call('CadAPI', 'Snap', [arg1, arg2, arg3, arg4, arg5]),
+        SnapWith: (arg1: string, arg2: Data<cad.SnapRequest>) => call('CadAPI', 'SnapWith', [arg1, arg2]),
         Undo: (arg1: string) => call('CadAPI', 'Undo', [arg1]),
       };
     },
@@ -430,9 +464,11 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
       return {
         AddDocxImage: (arg1: string, arg2: string, arg3: string) => call('DocxAPI', 'AddDocxImage', [arg1, arg2, arg3]),
         CloseDocx: (arg1: string) => call('DocxAPI', 'CloseDocx', [arg1]),
+        EditableCopy: (arg1: string) => call('DocxAPI', 'EditableCopy', [arg1]),
         OpenDocx: (arg1: string) => call('DocxAPI', 'OpenDocx', [arg1]),
         ReadImage: (arg1: string, arg2: string) => call('DocxAPI', 'ReadImage', [arg1, arg2]),
         SaveDocx: (arg1: string, arg2: string) => call('DocxAPI', 'SaveDocx', [arg1, arg2]),
+        SaveDocxFull: (arg1: string, arg2: Data<officeapi.DocxSaveInput>) => call('DocxAPI', 'SaveDocxFull', [arg1, arg2]),
       };
     },
     get DrawingAPI(): CoreClient['DrawingAPI'] {
@@ -501,10 +537,14 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
     },
     get PptxAPI(): CoreClient['PptxAPI'] {
       return {
+        ApplyPptxTheme: (arg1: string, arg2: string) => call('PptxAPI', 'ApplyPptxTheme', [arg1, arg2]),
         ClosePptx: (arg1: string) => call('PptxAPI', 'ClosePptx', [arg1]),
         OpenPptx: (arg1: string) => call('PptxAPI', 'OpenPptx', [arg1]),
+        PptxThemes: () => call('PptxAPI', 'PptxThemes', []),
         ReadMedia: (arg1: string, arg2: string, arg3: string) => call('PptxAPI', 'ReadMedia', [arg1, arg2, arg3]),
         SavePptx: (arg1: string, arg2: string) => call('PptxAPI', 'SavePptx', [arg1, arg2]),
+        SetPptxThemeColors: (arg1: string, arg2: Record<string, string>) => call('PptxAPI', 'SetPptxThemeColors', [arg1, arg2]),
+        SetPptxThemeFonts: (arg1: string, arg2: string, arg3: string) => call('PptxAPI', 'SetPptxThemeFonts', [arg1, arg2, arg3]),
       };
     },
     get PresenceAPI(): CoreClient['PresenceAPI'] {
@@ -562,18 +602,32 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
       return {
         Apply: (arg1: string, arg2: Data<Array<sheet.Op>>, arg3: Data<sheet.Window>) => call('SheetAPI', 'Apply', [arg1, arg2, arg3]),
         Cell: (arg1: string, arg2: string, arg3: number, arg4: number) => call('SheetAPI', 'Cell', [arg1, arg2, arg3, arg4]),
+        CfRules: (arg1: string, arg2: string, arg3: Data<sheet.Range>) => call('SheetAPI', 'CfRules', [arg1, arg2, arg3]),
+        ChartData: (arg1: string, arg2: string) => call('SheetAPI', 'ChartData', [arg1, arg2]),
+        Charts: (arg1: string) => call('SheetAPI', 'Charts', [arg1]),
+        CheckValue: (arg1: string, arg2: string, arg3: number, arg4: number, arg5: string) => call('SheetAPI', 'CheckValue', [arg1, arg2, arg3, arg4, arg5]),
         Close: (arg1: string) => call('SheetAPI', 'Close', [arg1]),
         ExportCSV: (arg1: string, arg2: string, arg3: string) => call('SheetAPI', 'ExportCSV', [arg1, arg2, arg3]),
+        FilterValues: (arg1: string, arg2: string, arg3: number) => call('SheetAPI', 'FilterValues', [arg1, arg2, arg3]),
+        Find: (arg1: string, arg2: Data<sheet.FindQuery>) => call('SheetAPI', 'Find', [arg1, arg2]),
+        Functions: () => call('SheetAPI', 'Functions', []),
         ImportCSV: (arg1: string, arg2: string, arg3: string) => call('SheetAPI', 'ImportCSV', [arg1, arg2, arg3]),
         Info: (arg1: string) => call('SheetAPI', 'Info', [arg1]),
+        InvalidCells: (arg1: string, arg2: string, arg3: Data<sheet.Range>) => call('SheetAPI', 'InvalidCells', [arg1, arg2, arg3]),
         Layout: (arg1: string, arg2: string) => call('SheetAPI', 'Layout', [arg1, arg2]),
+        Names: (arg1: string) => call('SheetAPI', 'Names', [arg1]),
+        Notes: (arg1: string, arg2: string) => call('SheetAPI', 'Notes', [arg1, arg2]),
         Open: (arg1: string, arg2: string) => call('SheetAPI', 'Open', [arg1, arg2]),
+        Pivots: (arg1: string, arg2: string) => call('SheetAPI', 'Pivots', [arg1, arg2]),
         Query: (arg1: string, arg2: string, arg3: number, arg4: number, arg5: number, arg6: number) => call('SheetAPI', 'Query', [arg1, arg2, arg3, arg4, arg5, arg6]),
+        QueryFormulas: (arg1: string, arg2: string, arg3: number, arg4: number, arg5: number, arg6: number, arg7: boolean) => call('SheetAPI', 'QueryFormulas', [arg1, arg2, arg3, arg4, arg5, arg6, arg7]),
         Redo: (arg1: string, arg2: Data<sheet.Window>) => call('SheetAPI', 'Redo', [arg1, arg2]),
         Serialize: (arg1: string) => call('SheetAPI', 'Serialize', [arg1]),
         SetLocale: (arg1: string, arg2: string) => call('SheetAPI', 'SetLocale', [arg1, arg2]),
+        Sparklines: (arg1: string, arg2: string) => call('SheetAPI', 'Sparklines', [arg1, arg2]),
         Styles: (arg1: string, arg2: number) => call('SheetAPI', 'Styles', [arg1, arg2]),
         Undo: (arg1: string, arg2: Data<sheet.Window>) => call('SheetAPI', 'Undo', [arg1, arg2]),
+        ValidationList: (arg1: string, arg2: string, arg3: number, arg4: number) => call('SheetAPI', 'ValidationList', [arg1, arg2, arg3, arg4]),
       };
     },
     get SyncAPI(): CoreClient['SyncAPI'] {

@@ -319,11 +319,176 @@ const (
 	// DocumentsEdit: Documenti su file .docx
 	DocumentsEdit FeatureID = "documents.edit"
 
+	// DocumentsFormat: Formattazione del carattere e del paragrafo nel documento
+	DocumentsFormat FeatureID = "documents.format"
+
+	// DocumentsFind: Cerca e sostituisci nel documento
+	DocumentsFind FeatureID = "documents.find"
+
+	// DocumentsStyles: Riquadro Stili del documento
+	DocumentsStyles FeatureID = "documents.styles"
+
+	// DocumentsHeaders: Intestazioni, piè di pagina e campi numero di pagina
+	DocumentsHeaders FeatureID = "documents.headers"
+
+	// DocumentsTables: Tabelle del documento: unisci e dividi, larghezze, riga di intestazione
+	DocumentsTables FeatureID = "documents.tables"
+
+	// DocumentsImages: Immagini del documento: dimensioni e testo alternativo
+	DocumentsImages FeatureID = "documents.images"
+
+	// DocumentsOutline: Riquadro Struttura, sommario e campi del documento
+	DocumentsOutline FeatureID = "documents.outline"
+
+	// DocumentsCopy: Salva una copia modificabile di un documento in sola lettura
+	DocumentsCopy FeatureID = "documents.copy"
+
+	// DocumentsComments: Commenti del documento con risposte e risoluzione
+	DocumentsComments FeatureID = "documents.comments"
+
+	// DocumentsRevisions: Revisioni del documento - rileva modifiche, accetta e rifiuta
+	DocumentsRevisions FeatureID = "documents.revisions"
+
+	// DocumentsNotes: Note a piè di pagina e note di chiusura del documento
+	DocumentsNotes FeatureID = "documents.notes"
+
+	// DocumentsLayout: Impaginazione reale del documento, anteprima impaginata e PDF
+	DocumentsLayout FeatureID = "documents.layout"
+
+	// DocumentsSections: Sezioni del documento, imposta pagina e interruzioni di sezione
+	DocumentsSections FeatureID = "documents.sections"
+
 	// DecksEdit: Presentazioni su file .pptx
 	DecksEdit FeatureID = "decks.edit"
 
+	// DecksFormat: Formattazione del testo delle forme nella presentazione
+	DecksFormat FeatureID = "decks.format"
+
+	// DecksShapes: Riquadro Formato, disponi, raggruppa, riquadro Selezione e catalogo forme nella presentazione
+	DecksShapes FeatureID = "decks.shapes"
+
+	// DecksSlides: Sfondo, layout, nascondi slide, vista Sequenza e presentazione con transizioni nella presentazione
+	DecksSlides FeatureID = "decks.slides"
+
+	// DecksTables: Tabelle nella presentazione: riempimento, bordi, unisci e dividi celle
+	DecksTables FeatureID = "decks.tables"
+
+	// DecksComments: Commenti delle slide con risposte e risoluzione
+	DecksComments FeatureID = "decks.comments"
+
+	// DecksDesign: Progettazione della presentazione - temi, colori e caratteri del tema
+	DecksDesign FeatureID = "decks.design"
+
+	// DecksMedia: Video e suoni nelle slide - riproduzione, inserimento e opzioni
+	DecksMedia FeatureID = "decks.media"
+
+	// DecksCharts: Grafici nelle slide - resa, inserimento, tipo, titoli e tabella dei dati
+	DecksCharts FeatureID = "decks.charts"
+
+	// DecksMaster: Schema diapositiva - master, layout, segnaposto e stili del testo
+	DecksMaster FeatureID = "decks.master"
+
 	// CadEdit: Disegni tecnici su file .dxf
 	CadEdit FeatureID = "cad.edit"
+
+	// CadDraw: Primitive di disegno tecnico: ellisse, punto, spline, poligono, MTEXT, XLINE, RAY e cerchi/archi per costruzione
+	CadDraw FeatureID = "cad.draw"
+
+	// CadModify: Modifica del disegno tecnico: TRIM, EXTEND, FILLET, CHAMFER, MIRROR, STRETCH, BREAK, JOIN, EXPLODE
+	CadModify FeatureID = "cad.modify"
+
+	// CadMeasure: Misure sul disegno tecnico: DIST, AREA, LIST, ID
+	CadMeasure FeatureID = "cad.measure"
+
+	// CadView: Zoom finestra e precedente, esportazione PNG del disegno tecnico
+	CadView FeatureID = "cad.view"
+
+	// CadGrips: Grip degli oggetti selezionati del disegno tecnico
+	CadGrips FeatureID = "cad.grips"
+
+	// CadSnap: Snap a oggetti, tracciamento polare e ortho del disegno tecnico
+	CadSnap FeatureID = "cad.snap"
+
+	// CadLayers: Gestione completa dei layer del disegno tecnico
+	CadLayers FeatureID = "cad.layers"
+
+	// CadProperties: Proprietà modificabili e testo del disegno tecnico
+	CadProperties FeatureID = "cad.properties"
+
+	// CadHatch: Tratteggio del disegno tecnico: HATCH da un punto interno o dagli oggetti chiusi, pattern, scala e angolo, modifica dal pannello Proprietà
+	CadHatch FeatureID = "cad.hatch"
+
+	// CadDimension: Quote del disegno tecnico: DIMLINEAR, DIMALIGNED, DIMANGULAR, DIMRADIUS, DIMDIAMETER, DIMORDINATE, testo sostitutivo, stile corrente e grip
+	CadDimension FeatureID = "cad.dimension"
+
+	// CadBlock: Blocchi del disegno tecnico: BLOCK, INSERT, palette dei blocchi e attributi
+	CadBlock FeatureID = "cad.block"
+
+	// CadArray: Serie del disegno tecnico: ARRAYRECT e ARRAYPOLAR
+	CadArray FeatureID = "cad.array"
+
+	// CadDraworder: Ordine di visualizzazione del disegno tecnico: DRAWORDER
+	CadDraworder FeatureID = "cad.draworder"
+
+	// CadMatchprop: Copia proprietà del disegno tecnico: MATCHPROP
+	CadMatchprop FeatureID = "cad.matchprop"
+
+	// CadLayouts: Layout, spazio carta e viewport del disegno tecnico (ADR-0084)
+	CadLayouts FeatureID = "cad.layouts"
+
+	// CadPlot: Imposta pagina e stampa in scala del disegno tecnico (ADR-0084)
+	CadPlot FeatureID = "cad.plot"
+
+	// CadConstraints: Vincoli geometrici del disegno tecnico (ADR-0085)
+	CadConstraints FeatureID = "cad.constraints"
+
+	// CadDimconstraints: Vincoli dimensionali del disegno tecnico: distanza, raggio, angolo (ADR-0085)
+	CadDimconstraints FeatureID = "cad.dimconstraints"
+
+	// OfficeHistory: Annulla e ripristina nei documenti d'ufficio
+	OfficeHistory FeatureID = "office.history"
+
+	// SheetsFormat: Formattazione delle celle, formati numerici e bordi nel foglio
+	SheetsFormat FeatureID = "sheets.format"
+
+	// SheetsLayout: Dimensioni di righe e colonne, nascondi, zoom, formule e schede dei fogli
+	SheetsLayout FeatureID = "sheets.layout"
+
+	// SheetsData: Filtro automatico, ordinamento su più chiavi e rimozione dei duplicati
+	SheetsData FeatureID = "sheets.data"
+
+	// SheetsFind: Cerca e sostituisci nel foglio
+	SheetsFind FeatureID = "sheets.find"
+
+	// SheetsFunctions: Inserisci funzione e aiuto sugli argomenti
+	SheetsFunctions FeatureID = "sheets.functions"
+
+	// SheetsNames: Nomi definiti: gestione, definizione dalla selezione e casella dei riferimenti
+	SheetsNames FeatureID = "sheets.names"
+
+	// SheetsValidation: Convalida dei dati: regole, tendina nella cella, avviso al commit e cerchi
+	SheetsValidation FeatureID = "sheets.validation"
+
+	// SheetsCf: Formattazione condizionale: regole rapide, gestione delle regole e resa sulla griglia
+	SheetsCf FeatureID = "sheets.cf"
+
+	// SheetsNotes: Note delle celle: indicatore, suggerimento, nuova, modifica, elimina e mostra
+	SheetsNotes FeatureID = "sheets.notes"
+
+	// SheetsCharts: Grafici nel foglio: resa, inserimento, modifica, sposta e ridimensiona
+	SheetsCharts FeatureID = "sheets.charts"
+
+	// SheetsSparklines: Sparkline nelle celle del foglio (lettura e resa)
+	SheetsSparklines FeatureID = "sheets.sparklines"
+
+	// SheetsPivot: Tabelle pivot nel foglio: inserimento, campi, aggiornamento
+	SheetsPivot FeatureID = "sheets.pivot"
+
+	// OfficeFind: Cerca e sostituisci nei documenti d'ufficio
+	OfficeFind FeatureID = "office.find"
+
+	// OfficeClipboard: Copia, taglia e incolla nei documenti d'ufficio
+	OfficeClipboard FeatureID = "office.clipboard"
 )
 
 // Features lists every feature id, in the order of the registry.
@@ -433,6 +598,61 @@ var Features = []FeatureID{
 	AdminAudit,
 	SheetsEdit,
 	DocumentsEdit,
+	DocumentsFormat,
+	DocumentsFind,
+	DocumentsStyles,
+	DocumentsHeaders,
+	DocumentsTables,
+	DocumentsImages,
+	DocumentsOutline,
+	DocumentsCopy,
+	DocumentsComments,
+	DocumentsRevisions,
+	DocumentsNotes,
+	DocumentsLayout,
+	DocumentsSections,
 	DecksEdit,
+	DecksFormat,
+	DecksShapes,
+	DecksSlides,
+	DecksTables,
+	DecksComments,
+	DecksDesign,
+	DecksMedia,
+	DecksCharts,
+	DecksMaster,
 	CadEdit,
+	CadDraw,
+	CadModify,
+	CadMeasure,
+	CadView,
+	CadGrips,
+	CadSnap,
+	CadLayers,
+	CadProperties,
+	CadHatch,
+	CadDimension,
+	CadBlock,
+	CadArray,
+	CadDraworder,
+	CadMatchprop,
+	CadLayouts,
+	CadPlot,
+	CadConstraints,
+	CadDimconstraints,
+	OfficeHistory,
+	SheetsFormat,
+	SheetsLayout,
+	SheetsData,
+	SheetsFind,
+	SheetsFunctions,
+	SheetsNames,
+	SheetsValidation,
+	SheetsCf,
+	SheetsNotes,
+	SheetsCharts,
+	SheetsSparklines,
+	SheetsPivot,
+	OfficeFind,
+	OfficeClipboard,
 }

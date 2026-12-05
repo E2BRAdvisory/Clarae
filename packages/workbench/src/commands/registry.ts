@@ -37,6 +37,12 @@ import { previewCommands } from '../preview/commands';
 import { terminalCommands } from '../terminal/commands';
 import { officeCommands } from '../office/commands';
 import { exportCommands } from '../office/exportCommands';
+import { officeHistoryCommands, deckHistoryAliases } from '../office/historyCommands';
+import { officeFindCommands } from '../office/findCommands';
+import { officeClipboardCommands } from '../office/clipboardCommands';
+import { cadCommands } from '../cad/commands';
+import { sheetCommands } from '../sheet/commands';
+import { textdocCommands } from '../textdoc/commands';
 import { deckCommands } from '../deck/commands';
 import { exportNoteHtml, exportNoteImage, exportNotePdf } from '../export/commands';
 import { displayPath } from '../embeds/media';
@@ -89,6 +95,11 @@ export interface Command {
   requires?: readonly (keyof Capabilities)[];
   /** Whether the command applies right now (open vault, note, selection…). */
   enabled?: () => boolean;
+  /**
+   * True while the keyboard must not trigger the command (a text field has the focus and undoes its
+   * own text). Only the hotkeys ask: the palette and the menus run the command whatever it says.
+   */
+  hotkeyBlocked?: () => boolean;
   run: () => void | Promise<void>;
 }
 
@@ -1086,7 +1097,14 @@ commands.push(
   ...toolCommands,
   ...officeCommands,
   ...exportCommands,
+  ...officeHistoryCommands,
+  ...deckHistoryAliases,
+  ...officeFindCommands,
+  ...officeClipboardCommands,
+  ...sheetCommands,
+  ...textdocCommands,
   ...deckCommands,
+  ...cadCommands,
 );
 
 export const commandById = new Map(commands.map((c) => [c.id, c]));
@@ -1119,7 +1137,7 @@ export function commandForEvent(
   for (const combo of combosFromEvent(e)) {
     for (const id of index.get(normalizeCombo(combo)) ?? []) {
       const c = commandById.get(id);
-      if (c && accept(c) && isEnabled(c)) return c;
+      if (c && accept(c) && isEnabled(c) && !c.hotkeyBlocked?.()) return c;
     }
   }
   return null;

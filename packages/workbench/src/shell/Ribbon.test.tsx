@@ -178,7 +178,7 @@ describe('ribbon office documents (ADR-0074)', () => {
     render(<Ribbon />);
     const exports: [string, number][] = [
       ['a.xlsx', 2],
-      ['a.docx', 2],
+      ['a.docx', 3],
       ['a.pptx', 1],
       ['a.dxf', 2],
     ];

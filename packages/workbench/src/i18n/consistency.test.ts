@@ -14,7 +14,21 @@ const sources = import.meta.glob<string>('../**/*.{ts,tsx}', {
 // Keys assembled at runtime that a static scan cannot see (commands.<id> and editor.mode_<mode>
 // are also picked up automatically from their template literals; they are listed for clarity).
 // errors.<code> are the stable codes of backend errors (util/errors.ts).
-const DYNAMIC: string[] = ['commands.*', 'editor.mode_*', 'errors.*'];
+// office.theme.colors.<key> are the twelve scheme colors of a theme, named from the file's keys (ThemeColors.tsx).
+// office.chart.{kinds,groups,legends,blanksAs}.<id> and office.pivot.{fns,zones}.<id> are the names of the chart types, of
+// the zones of a pivot table and of their options, from the ids of the engine (sheet/objects.ts, ChartPane.tsx, PivotPane.tsx).
+const DYNAMIC: string[] = [
+  'commands.*',
+  'editor.mode_*',
+  'errors.*',
+  'office.theme.colors.*',
+  'office.chart.kinds.*',
+  'office.chart.groups.*',
+  'office.chart.legends.*',
+  'office.chart.blanksAs.*',
+  'office.pivot.fns.*',
+  'office.pivot.zones.*',
+];
 
 describe('desktop i18n resources', () => {
   const f = comparePair(en, it_);

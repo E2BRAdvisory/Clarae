@@ -1,6 +1,7 @@
 import type { BinaryContent } from '../app/api';
 import type { IconName } from '../shell/icons';
-import { Feature } from '@clarae/api-client/features';
+import type { Feature } from '@clarae/api-client/features';
+import { OFFICE_FLAG } from '../office/flags';
 import { featureOn, useManaged } from '../state/managed';
 
 export type EmbedKind =
@@ -101,12 +102,7 @@ const IN_APP: ReadonlySet<EmbedKind> = new Set<EmbedKind>([
  * The kinds that open in a tab only while their feature flag is on (ADR-0074 §1): with it off the file
  * opens as before, with the system's application or a download, and keeps its extension in the name.
  */
-const GATED: Partial<Record<EmbedKind, Feature>> = {
-  sheet: Feature.Sheets,
-  textdoc: Feature.Documents,
-  deck: Feature.Decks,
-  cad: Feature.Cad,
-};
+const GATED: Partial<Record<EmbedKind, Feature>> = OFFICE_FLAG;
 
 /**
  * Subscribes a component to the flags of the gated kinds, so that names, icons and the view of a

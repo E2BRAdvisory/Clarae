@@ -61,20 +61,23 @@ import type {
   links,
   officeapi,
   search,
+  sheet as sheetBinding,
   sync,
   vault,
 } from '../../wailsjs/go/models';
+import type * as SheetModel from './sheetModel';
 import * as HistoryAPI from '../../wailsjs/go/app/HistoryAPI';
 import type { history as localHistory } from '../../wailsjs/go/models';
 
 type Plain<T> = Omit<T, 'convertValues'>;
 
+/** A binding of the sheet engine whose reply is typed with the editor's plain model types (sheetModel.ts). */
+const plain = <A extends unknown[], R>(f: (...a: A) => Promise<R>) =>
+  f as unknown as (...a: A) => Promise<SheetModel.Deep<R>>;
+
 /** Model namespaces of the office engines (ADR-0074), for the editors' types. */
-export type {
-  sheet as SheetModel,
-  cad as CadModel,
-  officeapi as OfficeModel,
-} from '../../wailsjs/go/models';
+export type { cad as CadModel, officeapi as OfficeModel } from '../../wailsjs/go/models';
+export type * as SheetModel from './sheetModel';
 
 export type VaultInfo = Plain<app.VaultInfo>;
 export type ExportResult = Plain<app.ExportResult>;
@@ -293,33 +296,61 @@ export const api = {
   },
   /** Spreadsheet engine (ADR-0075): sessions in Go, a delta protocol over the visible window. */
   sheet: {
-    apply: SheetAPI.Apply,
-    cell: SheetAPI.Cell,
+    // the commands and the queries are the editor's plain types; the binding wants the generated classes
+    apply: (sid: string, ops: SheetModel.Op[], win: SheetModel.Window): Promise<SheetModel.Patch> =>
+      SheetAPI.Apply(sid, ops as sheetBinding.Op[], win),
+    cell: plain(SheetAPI.Cell),
+    cfRules: plain(SheetAPI.CfRules),
+    chartData: plain(SheetAPI.ChartData),
+    charts: plain(SheetAPI.Charts),
+    checkValue: plain(SheetAPI.CheckValue),
     close: SheetAPI.Close,
     exportCSV: SheetAPI.ExportCSV,
+    filterValues: plain(SheetAPI.FilterValues),
+    find: (sid: string, q: SheetModel.FindQuery): Promise<SheetModel.CellRef[]> =>
+      SheetAPI.Find(sid, q as sheetBinding.FindQuery),
+    functions: SheetAPI.Functions,
     importCSV: SheetAPI.ImportCSV,
-    info: SheetAPI.Info,
-    layout: SheetAPI.Layout,
+    info: plain(SheetAPI.Info),
+    invalidCells: plain(SheetAPI.InvalidCells),
+    layout: plain(SheetAPI.Layout),
+    names: plain(SheetAPI.Names),
+    notes: plain(SheetAPI.Notes),
     open: SheetAPI.Open,
-    query: SheetAPI.Query,
-    redo: SheetAPI.Redo,
+    pivots: plain(SheetAPI.Pivots),
+    query: plain(SheetAPI.Query),
+    queryFormulas: plain(SheetAPI.QueryFormulas),
+    redo: plain(SheetAPI.Redo),
     serialize: SheetAPI.Serialize,
     setLocale: SheetAPI.SetLocale,
+    sparklines: SheetAPI.Sparklines as unknown as (
+      sid: string,
+      sheet: string,
+    ) => Promise<SheetModel.SparklineSet>,
     styles: SheetAPI.Styles,
-    undo: SheetAPI.Undo,
+    undo: plain(SheetAPI.Undo),
+    validationList: plain(SheetAPI.ValidationList),
   },
   /** Document engine (ADR-0076): .docx to and from ProseMirror JSON (internal/office/docx/schema.md). */
   docx: {
     addDocxImage: DocxAPI.AddDocxImage,
     closeDocx: DocxAPI.CloseDocx,
+    editableCopy: DocxAPI.EditableCopy,
     openDocx: DocxAPI.OpenDocx,
     readImage: DocxAPI.ReadImage,
     saveDocx: DocxAPI.SaveDocx,
+    saveDocxFull: DocxAPI.SaveDocxFull,
   },
   /** Slide deck engine (ADR-0077): .pptx to and from the model of internal/office/pptx/model.md. */
   pptx: {
     closePptx: PptxAPI.ClosePptx,
     openPptx: PptxAPI.OpenPptx,
+    /** The built-in themes ApplyPptxTheme takes (no session needed). */
+    pptxThemes: PptxAPI.PptxThemes,
+    /** A built-in theme on the file the session holds (save first, adopt the deck it returns). */
+    applyPptxTheme: PptxAPI.ApplyPptxTheme,
+    setPptxThemeColors: PptxAPI.SetPptxThemeColors,
+    setPptxThemeFonts: PptxAPI.SetPptxThemeFonts,
     readMedia: PptxAPI.ReadMedia,
     savePptx: PptxAPI.SavePptx,
   },
@@ -327,18 +358,28 @@ export const api = {
   cad: {
     apply: CadAPI.Apply,
     close: CadAPI.Close,
+    /** The parametric constraints, their groups and degrees of freedom (ADR-0085). */
+    constraints: CadAPI.Constraints,
+    construct: CadAPI.Construct,
     describe: CadAPI.Describe,
     exportSVG: CadAPI.ExportSVG,
+    grips: CadAPI.Grips,
     info: CadAPI.Info,
+    measure: CadAPI.Measure,
     new: CadAPI.New,
     open: CadAPI.Open,
     openData: CadAPI.OpenData,
     pick: CadAPI.Pick,
+    /** The drawing on a sheet at scale, as an SVG in millimetres (ADR-0084). */
+    plot: CadAPI.Plot,
+    /** A layout: the sheet, its viewports and the model seen through each one (ADR-0084). */
+    queryLayout: CadAPI.QueryLayout,
     queryViewport: CadAPI.QueryViewport,
     redo: CadAPI.Redo,
     selectBox: CadAPI.SelectBox,
     serialize: CadAPI.Serialize,
     snap: CadAPI.Snap,
+    snapWith: CadAPI.SnapWith,
     undo: CadAPI.Undo,
   },
   drawing: {
