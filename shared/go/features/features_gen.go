@@ -40,9 +40,10 @@ const (
 
 	// McpServer: MCP server for external agents (ADR-0079): lets the user turn on, in the settings of
 	// the desktop client, a local server on 127.0.0.1 through which AI agents (Claude Code, Codex,
-	// opencode and the like) read and change the vaults the user allows. Off, the settings page shows
-	// the function as managed and the client never opens the port. The server is also off until the
-	// user turns it on. Desktop client only: the browser workbench cannot open a local port.
+	// opencode and the like) read and change the vaults the user allows (since 2.4.0). Off, the
+	// settings page shows the function as managed and the client never opens the port. The server is
+	// also off until the user turns it on. Desktop client only: the browser workbench cannot open a
+	// local port.
 	McpServer = "mcp_server"
 
 	// Drawings: Excalidraw drawings: creating, opening and embedding .excalidraw files. Off also
@@ -179,7 +180,7 @@ var Descriptions = map[string]string{
 	Collab:            "Reserved: real-time collaboration in the editor (ADR-0050). Implemented but off: it also needs a build that enables it and a registered provider, and none exists.",
 	WebWorkbench:      "Opening vaults in the browser (vault workbench of the Web UI, ADR-0029). The desktop ignores it.",
 	Presence:          "Live presence on shared vaults (ADR-0065): the avatars of the other users who have the same document open and their cursors. Only shared vaults take part; a private vault has no presence. Off, the client opens no presence connection and the cloud refuses it. Presence is not saved or audited.",
-	McpServer:         "MCP server for external agents (ADR-0079): lets the user turn on, in the settings of the desktop client, a local server on 127.0.0.1 through which AI agents (Claude Code, Codex, opencode and the like) read and change the vaults the user allows. Off, the settings page shows the function as managed and the client never opens the port. The server is also off until the user turns it on. Desktop client only: the browser workbench cannot open a local port.",
+	McpServer:         "MCP server for external agents (ADR-0079): lets the user turn on, in the settings of the desktop client, a local server on 127.0.0.1 through which AI agents (Claude Code, Codex, opencode and the like) read and change the vaults the user allows (since 2.4.0). Off, the settings page shows the function as managed and the client never opens the port. The server is also off until the user turns it on. Desktop client only: the browser workbench cannot open a local port.",
 	Drawings:          "Excalidraw drawings: creating, opening and embedding .excalidraw files. Off also disables every drawing_* flag.",
 	Canvas:            "Canvas (.canvas): creating and opening canvases.",
 	Presentations:     "Marp presentations (.marp): creating them, the SlideShow panel, full-screen presenting and the HTML, PDF and PPTX exports (ADR-0047, ADR-0048).",

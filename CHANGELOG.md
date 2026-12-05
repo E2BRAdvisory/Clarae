@@ -6,7 +6,9 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
-Server MCP per agenti esterni (M38, ADR-0079, proposta), solo client desktop: Claude Code, Codex, opencode, pi e simili lavorano sui vostri vault tramite il Model Context Protocol, con le stesse regole dell'interfaccia. Il server è **spento di default**: lo si accende nelle impostazioni, sezione _Agenti (MCP)_.
+## [2.4.0] - 2026-12-05
+
+Server MCP per agenti esterni (M38, ADR-0079, proposta), solo client desktop: Claude Code, Codex, opencode, pi e simili lavorano sui vostri vault tramite il Model Context Protocol, con le stesse regole dell'interfaccia. Il server è **spento di default**: lo si accende nelle impostazioni, sezione _Agenti (MCP)_. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.4.0 lavorano con client e cloud 2.3.x, 2.2.x, 2.1.x e 2.0.x. Decisione: [ADR-0079](docs/adr/0079-server-mcp-integrato.md), **proposta**, da recepire in `Specifications.md` dall'owner.
 
 ### Novità
 
@@ -14,6 +16,10 @@ Server MCP per agenti esterni (M38, ADR-0079, proposta), solo client desktop: Cl
 - **Sezione «Agenti (MCP)» delle impostazioni**: interruttore, porta, stato (con il numero di agenti collegati e l'errore se la porta è occupata), **sola lettura**, vault consentiti e snippet di configurazione con «Copia» per Claude Code, Codex, opencode, pi e per i client solo stdio (`mcp-remote`).
 - **Rinomine e cancellazioni degli agenti seguite dall'interfaccia**: schede aperte, segnalibri e icone seguono il nuovo percorso (o si chiudono, se il file è stato cancellato) senza riaprire il vault.
 - **Vault condivisi tra interfaccia e agenti**: cambiare vault nell'interfaccia non chiude un vault che un agente sta usando, e viceversa.
+
+### Correzioni
+
+- **Impostazioni › File, «Cartelle da nascondere»**: titolo e casella sulla prima riga, con la casella a tutta larghezza; le regole di compilazione e gli avvisi vanno a capo sotto.
 
 ### Compatibilità
 
@@ -28,7 +34,7 @@ Server MCP per agenti esterni (M38, ADR-0079, proposta), solo client desktop: Cl
 ### Contratti
 
 - Nuovo servizio dei binding `MCPAPI` (`Status`) ed evento `mcp:status`; `AppSettings.mcp` (`enabled`, `port`, `readOnly`, `vaults`); eventi `vault:paths-renamed` e `vault:path-removed` per le modifiche fatte dagli agenti; codici `mcp-port-in-use`, `mcp-listen-failed`, `mcp-disabled`, `mcp-invalid-port`, `mcp-invalid-vault`, `mcp-unavailable`.
-- Nessuna modifica di `api/openapi.yaml`. Nuova dipendenza Go `github.com/modelcontextprotocol/go-sdk` nel solo modulo desktop.
+- `api/openapi.yaml` cambia solo `info.version` (2.4.0), senza operazioni nuove. Nuova dipendenza Go `github.com/modelcontextprotocol/go-sdk` nel solo modulo desktop.
 
 ### Documentazione
 
