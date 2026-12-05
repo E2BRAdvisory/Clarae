@@ -1,6 +1,7 @@
 package cad
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -26,13 +27,44 @@ type blockChange struct {
 	before, after *ent
 }
 
+// blockSetChange replaces the whole entity list of a block (a regenerated dimension block).
+type blockSetChange struct {
+	blk           *block
+	before, after []*ent
+}
+
+// blockDefChange is the creation of a block definition (undone by removing it).
+type blockDefChange struct{ blk *block }
+
+// orderChange is a change of the draw-order key of an entity (by rid); had/has say whether the key
+// was explicit before and after (without one the key is the rid).
+type orderChange struct {
+	rid           int
+	before, after float64
+	had, has      bool
+}
+
 // step is one undo unit: everything one Apply changed.
 type step struct {
 	ents      []entChange
 	layers    []layerChange
 	blocks    []blockChange
+	blockSets []blockSetChange
+	blockDefs []blockDefChange
+	orders    []orderChange
 	clayer    [2]string
 	clayerSet bool
+	dim       [2]string
+	dimSet    bool
+	lay       [2]*layoutSet // the layouts before and after (ADR-0084)
+	laySet    bool
+	con       [2]*conSet // the constraints before and after (ADR-0085)
+	conChange bool
+}
+
+func (s *step) empty() bool {
+	return len(s.ents) == 0 && len(s.layers) == 0 && len(s.blocks) == 0 && len(s.blockSets) == 0 && len(s.blockDefs) == 0 &&
+		len(s.orders) == 0 && !s.clayerSet && !s.dimSet && !s.laySet && !s.conChange
 }
 
 const maxOps = 10_000
@@ -46,8 +78,18 @@ func (d *Drawing) setEnt(handle string, e *ent) {
 	if d.rec != nil {
 		d.rec.ents = append(d.rec.ents, entChange{handle, old, e})
 	}
+	if d.dimUse != nil {
+		if old != nil && old.kind == kDimension {
+			d.dimUse[strings.ToUpper(old.obj.Str(2, ""))]--
+		}
+		if e != nil && e.kind == kDimension {
+			d.dimUse[strings.ToUpper(e.obj.Str(2, ""))]++
+		}
+	}
 	if old != nil {
-		if !old.paper && old.bbox.Finite() {
+		if old.infinite() {
+			delete(d.inf, old.rid)
+		} else if !old.paper && old.bbox.Finite() {
 			d.tree.Delete(old.rid, toRect(old.bbox))
 		}
 	}
@@ -64,6 +106,7 @@ func (d *Drawing) setEnt(handle string, e *ent) {
 		} else {
 			e.rid = len(d.byRid)
 			d.byRid = append(d.byRid, nil)
+			d.keepOnTop(e.rid)
 		}
 	}
 	d.byRid[e.rid] = e
@@ -71,7 +114,11 @@ func (d *Drawing) setEnt(handle string, e *ent) {
 	if e.bbox.Empty() {
 		d.computeBBox(e)
 	}
-	if !e.paper && e.bbox.Finite() {
+	if e.infinite() {
+		if !e.paper {
+			d.inf[e.rid] = struct{}{}
+		}
+	} else if !e.paper && e.bbox.Finite() {
 		d.tree.Insert(e.rid, toRect(e.bbox))
 	}
 }
@@ -84,26 +131,46 @@ func (d *Drawing) setLayerAt(idx int, l *layer) {
 	if d.rec != nil {
 		d.rec.layers = append(d.rec.layers, layerChange{idx, before, l})
 	}
-	d.writeLayer(idx, l)
+	d.moveLayer(idx, before, l)
 }
 
-func (d *Drawing) writeLayer(idx int, l *layer) {
+// deleteLayerAt removes the layer at idx from the table (undoable).
+func (d *Drawing) deleteLayerAt(idx int) {
+	before := d.layers[idx]
+	if d.rec != nil {
+		d.rec.layers = append(d.rec.layers, layerChange{idx, before, nil})
+	}
+	d.moveLayer(idx, before, nil)
+}
+
+// moveLayer takes slot idx of the table from the state "from" to the state "to": a nil from is an
+// insertion (a new layer, or the undo of a delete), a nil to a removal (the undo of a new layer, or a
+// delete), anything else a replacement.
+func (d *Drawing) moveLayer(idx int, from, to *layer) {
 	d.lmemo = nil
-	if l == nil { // undo of a new layer
-		if idx < len(d.layers) {
-			delete(d.layerIdx, strings.ToUpper(d.layers[idx].name))
-			d.layers = d.layers[:idx]
-		}
-		return
-	}
-	if idx < len(d.layers) {
-		delete(d.layerIdx, strings.ToUpper(d.layers[idx].name))
-		d.layers[idx] = l
-	} else {
-		d.layers = append(d.layers, l)
-	}
-	d.layerIdx[strings.ToUpper(l.name)] = idx
 	d.epoch++
+	switch {
+	case to == nil:
+		if idx < len(d.layers) {
+			d.layers = append(d.layers[:idx], d.layers[idx+1:]...)
+		}
+	case from == nil:
+		if idx >= len(d.layers) {
+			d.layers = append(d.layers, to)
+		} else {
+			d.layers = append(d.layers, nil)
+			copy(d.layers[idx+1:], d.layers[idx:])
+			d.layers[idx] = to
+		}
+	default:
+		if idx < len(d.layers) {
+			d.layers[idx] = to
+		}
+	}
+	d.layerIdx = make(map[string]int, len(d.layers))
+	for i, l := range d.layers {
+		d.layerIdx[strings.ToUpper(l.name)] = i
+	}
 }
 
 func (d *Drawing) setBlockEnt(b *block, idx int, e *ent) {
@@ -135,10 +202,37 @@ func (d *Drawing) setCurrentLayer(name string) {
 
 // ---- Apply ----
 
+// opError is an error of an op with a stable code (the text starts with it).
+type opError struct{ code, msg string }
+
+func (e *opError) Error() string { return e.code + ": " + e.msg }
+
+func codedf(code, format string, a ...any) error {
+	return &opError{code, fmt.Sprintf(format, a...)}
+}
+
+// maxWork bounds the curve-against-curve tests of one Apply (trim, extend, fillet, join): a drawing of
+// half a million entities and an op asking for every pair would run for minutes.
+const maxWork = 4_000_000
+
 type applyAcc struct {
 	added, skipped []string
 	layerNames     map[string]bool
 	layersChanged  bool
+	purged         []string
+	work           int
+	removedCons    []string        // constraints taken away with their entities
+	used           map[string]bool // usedLayersFor's cache
+	usedStamp      int
+}
+
+// spend charges n units of work and fails when the budget of the Apply is spent.
+func (acc *applyAcc) spend(n int) error {
+	acc.work += n
+	if acc.work > maxWork {
+		return codedf("too-large", "the operation needs too many intersection tests")
+	}
+	return nil
 }
 
 // Apply runs the ops as one undoable step. If any op fails nothing changes.
@@ -155,18 +249,35 @@ func (d *Drawing) Apply(ops []Op) (Patch, error) {
 		return Patch{}, fmt.Errorf("invalid: between 1 and %d ops", maxOps)
 	}
 	d.rec = &step{}
+	seed0 := d.seed // a failed Apply leaves no trace, not even in the handle counter
 	acc := &applyAcc{layerNames: map[string]bool{}}
 	for i := range ops {
 		if err := d.applyOp(&ops[i], acc); err != nil {
 			rec := d.rec
 			d.rec = nil
 			d.revert(rec)
+			d.seed = seed0
+			var oe *opError
+			if errors.As(err, &oe) { // the code first, as every error of the service has it
+				return Patch{}, fmt.Errorf("%s: op %d (%s): %s", oe.code, i, ops[i].Op, oe.msg)
+			}
 			return Patch{}, fmt.Errorf("op %d (%s): %w", i, ops[i].Op, err)
 		}
 	}
+	if err := d.enforceConstraints(ops, acc); err != nil {
+		rec := d.rec
+		d.rec = nil
+		d.revert(rec)
+		d.seed = seed0
+		var oe *opError
+		if errors.As(err, &oe) {
+			return Patch{}, fmt.Errorf("%s: %s", oe.code, oe.msg)
+		}
+		return Patch{}, err
+	}
 	rec := d.rec
 	d.rec = nil
-	if len(rec.ents) == 0 && len(rec.layers) == 0 && len(rec.blocks) == 0 && !rec.clayerSet {
+	if rec.empty() {
 		return d.patchFor(&step{}, acc), nil
 	}
 	d.hist = append(d.hist[:d.pos], rec)
@@ -216,6 +327,46 @@ func (d *Drawing) applyOp(op *Op, acc *applyAcc) error {
 		return d.opSetText(op, acc)
 	case "layer":
 		return d.opLayer(op, acc)
+	case "trim":
+		return d.opTrimExtend(op, acc, false)
+	case "extend":
+		return d.opTrimExtend(op, acc, true)
+	case "fillet":
+		return d.opFillet(op, acc, false)
+	case "chamfer":
+		return d.opFillet(op, acc, true)
+	case "mirror":
+		return d.opMirror(op, acc)
+	case "stretch":
+		return d.opStretch(op, acc)
+	case "break":
+		return d.opBreak(op, acc)
+	case "join":
+		return d.opJoin(op, acc)
+	case "explode":
+		return d.opExplode(op, acc)
+	case "setGeometry":
+		return d.opSetGeometry(op, acc)
+	case "setHatch":
+		return d.opSetHatch(op, acc)
+	case "block":
+		return d.opBlock(op, acc)
+	case "insert":
+		return d.opInsert(op, acc)
+	case "setAttribute":
+		return d.opSetAttribute(op, acc)
+	case "array":
+		return d.opArray(op, acc)
+	case "drawOrder":
+		return d.opDrawOrder(op, acc)
+	case "setDimText":
+		return d.opSetDimText(op, acc)
+	case "setDimStyle":
+		return d.opSetDimStyle(op, acc)
+	case "addConstraint", "setConstraint", "deleteConstraint", "solve":
+		return d.applyConstraintOp(op, acc)
+	case "addLayout", "renameLayout", "deleteLayout", "copyLayout", "setPageSetup", "addViewport", "setViewport", "deleteViewport":
+		return d.applyLayoutOp(op, acc)
 	}
 	return fmt.Errorf("invalid: unknown op %q", op.Op)
 }
@@ -258,6 +409,12 @@ func (d *Drawing) opTransform(op *Op, xf geom.Affine, cp bool, acc *applyAcc) er
 	for _, id := range op.IDs {
 		e := d.target(id, acc, true)
 		if e == nil {
+			continue
+		}
+		if e.kind == kDimension {
+			if err := d.transformDim(e, xf, cp, acc); err != nil {
+				return err
+			}
 			continue
 		}
 		o := e.obj.Clone()
@@ -412,8 +569,22 @@ func transformObj(o *dxf.Object, k kind, xf geom.Affine) bool {
 		mapPts(o, 11, 21, false, xf.ApplyVec)
 	case kPoint:
 		mapPts(o, 10, 20, false, p)
+	case kSpline:
+		mapPts(o, 10, 20, true, p)
+		mapPts(o, 11, 21, true, p)
+		mapPts(o, 12, 22, false, xf.ApplyVec)
+		mapPts(o, 13, 23, false, xf.ApplyVec)
+	case kXLine, kRay:
+		mapPts(o, 10, 20, false, p)
+		mapPts(o, 11, 21, false, xf.ApplyVec)
+	case kSolid:
+		for _, c := range []int{10, 11, 12, 13} {
+			mapPts(o, c, c+10, false, p)
+		}
 	case kText, kMText:
 		transformText(o, xf, s, ang)
+	case kHatch:
+		return transformHatch(o, xf)
 	case kInsert:
 		mapPts(o, 10, 20, false, p)
 		if s != 1 {
@@ -725,12 +896,15 @@ func (d *Drawing) opAdd(op *Op, acc *applyAcc) error {
 			dxf.Pair{Code: 1, Value: txt}, fp(50, op.Rotation), dxf.Pair{Code: 100, Value: "AcDbText"})
 		d.addObject(o, hd, acc)
 	default:
+		if ok, err := d.addMore(op, common, acc); ok {
+			return err
+		}
 		return fmt.Errorf("invalid: unknown entity type %q", op.Type)
 	}
 	return nil
 }
 
-func (d *Drawing) addPoly(vs []geom.Vertex, closed bool, common []dxf.Pair, acc *applyAcc) error {
+func (d *Drawing) addPoly(vs []geom.Vertex, closed bool, common []dxf.Pair, acc *applyAcc, extra ...dxf.Pair) error {
 	if len(vs) > 1_000_000 {
 		return fmt.Errorf("too-large: polyline")
 	}
@@ -739,6 +913,7 @@ func (d *Drawing) addPoly(vs []geom.Vertex, closed bool, common []dxf.Pair, acc 
 		fl = "1"
 	}
 	body := []dxf.Pair{{Code: 90, Value: fmt.Sprint(len(vs))}, {Code: 70, Value: fl}}
+	body = append(body, extra...)
 	for _, v := range vs {
 		body = append(body, fp(10, v.P.X), fp(20, v.P.Y))
 		if v.Bulge != 0 {
@@ -930,6 +1105,9 @@ func (d *Drawing) opLayer(op *Op, acc *applyAcc) error {
 		return fmt.Errorf("invalid: missing layer operation")
 	}
 	acc.layersChanged = true
+	if lo.Action == "purge" {
+		return d.purgeLayers(acc)
+	}
 	idx, ok := d.layerIdx[strings.ToUpper(lo.Name)]
 	if lo.Action != "new" && !ok {
 		return fmt.Errorf("%s %q", errNoSuchLayer, lo.Name)
@@ -970,6 +1148,13 @@ func (d *Drawing) opLayer(op *Op, acc *applyAcc) error {
 		return nil
 	case "current":
 		d.setCurrentLayer(d.layers[idx].name)
+		return nil
+	case "delete":
+		if err := d.deletableLayer(idx, d.usedLayersFor(acc)); err != nil {
+			return err
+		}
+		acc.layerNames[strings.ToUpper(d.layers[idx].name)] = true
+		d.deleteLayerAt(idx)
 		return nil
 	case "rename":
 		if idx == 0 && strings.EqualFold(d.layers[0].name, "0") || strings.EqualFold(d.layers[idx].name, "0") {
@@ -1027,6 +1212,17 @@ func (d *Drawing) opLayer(op *Op, acc *applyAcc) error {
 			c = -c
 		}
 		no.Set(62, fmt.Sprint(int(c)))
+	case "freeze", "thaw":
+		fl := no.Int(70, 0)
+		if lo.Action == "freeze" {
+			if strings.EqualFold(l.name, d.clayer) {
+				return codedf("layer-current", "the current layer %q cannot be frozen", l.name)
+			}
+			fl |= 1
+		} else {
+			fl &^= 1
+		}
+		no.Set(70, fmt.Sprint(fl))
 	case "lock":
 		if lo.Locked == nil {
 			return fmt.Errorf("invalid: lock needs a value")
@@ -1066,6 +1262,100 @@ func (d *Drawing) opLayer(op *Op, acc *applyAcc) error {
 	return nil
 }
 
+// usedLayers is the set (upper case names) of the layers some entity refers to: the entities of model
+// and paper space, those of the blocks (and so the dimensions' anonymous blocks), the vertices and
+// attributes of the polylines and blocks.
+func (d *Drawing) usedLayers() map[string]bool {
+	used := map[string]bool{}
+	byHandle := map[string]string{}
+	for _, l := range d.layers {
+		if h := l.obj.Handle(); h != "" {
+			byHandle[strings.ToUpper(h)] = strings.ToUpper(l.name)
+		}
+	}
+	mark := func(e *ent) {
+		used[strings.ToUpper(e.layer)] = true
+		for i := range e.obj.Sub {
+			used[strings.ToUpper(e.obj.Sub[i].Str(8, e.layer))] = true
+		}
+		if e.obj.Type() == "VIEWPORT" {
+			// a viewport refers to the layers it freezes by handle (331, and 341 in some versions)
+			for _, p := range e.obj.Pairs {
+				if p.Code == 331 || p.Code == 341 {
+					if n, ok := byHandle[strings.ToUpper(p.Value)]; ok {
+						used[n] = true
+					}
+				}
+			}
+		}
+	}
+	for _, e := range d.byRid {
+		if e != nil {
+			mark(e)
+		}
+	}
+	for _, b := range d.blocks {
+		for _, e := range b.ents {
+			mark(e)
+		}
+	}
+	return used
+}
+
+// usedLayersFor is usedLayers, computed once per Apply unless an op has changed an entity since.
+func (d *Drawing) usedLayersFor(acc *applyAcc) map[string]bool {
+	stamp := len(d.rec.ents) + len(d.rec.blocks)
+	if acc.used == nil || acc.usedStamp != stamp {
+		acc.used, acc.usedStamp = d.usedLayers(), stamp
+	}
+	return acc.used
+}
+
+// layerDupNames are the names of the layers whose table has a repeated record (the file keeps it as it
+// is): deleting such a layer would bring the repeated one back as the layer.
+func (d *Drawing) layerDupNames() map[string]bool {
+	out := map[string]bool{}
+	if sec := d.file.Section("TABLES"); sec != nil {
+		for i := range d.layerDups {
+			if i < len(sec.Objects) {
+				out[strings.ToUpper(sec.Objects[i].Str(2, ""))] = true
+			}
+		}
+	}
+	return out
+}
+
+// deletableLayer says why the layer at idx cannot be deleted (nil when it can).
+func (d *Drawing) deletableLayer(idx int, used map[string]bool) error {
+	name := d.layers[idx].name
+	switch {
+	case name == "0" || strings.EqualFold(name, "DEFPOINTS"):
+		return codedf("layer-protected", "layer %q cannot be deleted", name)
+	case strings.EqualFold(name, d.clayer):
+		return codedf("layer-current", "the current layer %q cannot be deleted", name)
+	case used[strings.ToUpper(name)]:
+		return codedf("layer-in-use", "layer %q holds entities or is frozen in a viewport", name)
+	case d.layerDupNames()[strings.ToUpper(name)]:
+		return codedf("layer-protected", "layer %q has a repeated record in the file", name)
+	}
+	return nil
+}
+
+// purgeLayers deletes every layer that can be deleted.
+func (d *Drawing) purgeLayers(acc *applyAcc) error {
+	used := d.usedLayers()
+	for i := len(d.layers) - 1; i >= 0; i-- {
+		if d.deletableLayer(i, used) != nil {
+			continue
+		}
+		name := d.layers[i].name
+		acc.layerNames[strings.ToUpper(name)] = true
+		acc.purged = append([]string{name}, acc.purged...)
+		d.deleteLayerAt(i)
+	}
+	return nil
+}
+
 // ---- undo, redo ----
 
 func (d *Drawing) revert(s *step) {
@@ -1073,17 +1363,38 @@ func (d *Drawing) revert(s *step) {
 		d.restoreEnt(s.ents[i].handle, s.ents[i].before)
 	}
 	for i := len(s.layers) - 1; i >= 0; i-- {
-		d.writeLayer(s.layers[i].idx, s.layers[i].before)
+		d.moveLayer(s.layers[i].idx, s.layers[i].after, s.layers[i].before)
 	}
 	for i := len(s.blocks) - 1; i >= 0; i-- {
 		c := s.blocks[i]
 		c.blk.ents[c.idx] = c.before
 	}
-	if len(s.blocks) > 0 {
+	for i := len(s.blockSets) - 1; i >= 0; i-- {
+		d.noteBlockEnts(s.blockSets[i].after)
+		s.blockSets[i].blk.ents = s.blockSets[i].before
+		d.noteBlockEnts(s.blockSets[i].before)
+	}
+	for i := len(s.blockDefs) - 1; i >= 0; i-- {
+		d.dropBlockDef(s.blockDefs[i].blk)
+	}
+	for i := len(s.orders) - 1; i >= 0; i-- {
+		c := s.orders[i]
+		d.putOrder(c.rid, c.before, c.had)
+	}
+	if len(s.blocks) > 0 || len(s.blockSets) > 0 || len(s.blockDefs) > 0 {
 		d.invalidateBlocks()
 	}
 	if s.clayerSet {
 		d.clayer = s.clayer[0]
+	}
+	if s.dimSet {
+		d.dimCur = s.dim[0]
+	}
+	if s.laySet {
+		d.lay = s.lay[0]
+	}
+	if s.conChange {
+		d.cons = s.con[0]
 	}
 }
 
@@ -1092,16 +1403,36 @@ func (d *Drawing) replay(s *step) {
 		d.restoreEnt(c.handle, c.after)
 	}
 	for _, c := range s.layers {
-		d.writeLayer(c.idx, c.after)
+		d.moveLayer(c.idx, c.before, c.after)
 	}
 	for _, c := range s.blocks {
 		c.blk.ents[c.idx] = c.after
 	}
-	if len(s.blocks) > 0 {
+	for _, c := range s.blockDefs {
+		d.putBlockDef(c.blk)
+	}
+	for _, c := range s.blockSets {
+		d.noteBlockEnts(c.before)
+		c.blk.ents = c.after
+		d.noteBlockEnts(c.after)
+	}
+	for _, c := range s.orders {
+		d.putOrder(c.rid, c.after, c.has)
+	}
+	if len(s.blocks) > 0 || len(s.blockSets) > 0 || len(s.blockDefs) > 0 {
 		d.invalidateBlocks()
 	}
 	if s.clayerSet {
 		d.clayer = s.clayer[1]
+	}
+	if s.dimSet {
+		d.dimCur = s.dim[1]
+	}
+	if s.laySet {
+		d.lay = s.lay[1]
+	}
+	if s.conChange {
+		d.cons = s.con[1]
 	}
 }
 
@@ -1148,7 +1479,7 @@ func (d *Drawing) Redo() (Patch, error) {
 // ---- patches ----
 
 func (d *Drawing) patchFor(s *step, acc *applyAcc) Patch {
-	p := Patch{Upserted: []RenderPrimitive{}, Deleted: []string{}, Added: acc.added, Skipped: acc.skipped}
+	p := Patch{Upserted: []RenderPrimitive{}, Deleted: []string{}, Added: acc.added, Skipped: acc.skipped, Purged: acc.purged, RemovedConstraints: acc.removedCons}
 	names := map[string]bool{}
 	for k := range acc.layerNames {
 		names[k] = true
@@ -1190,11 +1521,11 @@ func (d *Drawing) patchFor(s *step, acc *applyAcc) Patch {
 				continue
 			}
 			l := d.layerFor(e.layer)
-			if e.paper || (l != nil && !l.visible()) || !e.bbox.Finite() || !e.bbox.Intersects(rc.view) {
+			if e.paper || (l != nil && !l.visible()) || !e.bbox.Finite() || !d.touchesView(e, rc.view) {
 				p.Deleted = append(p.Deleted, h)
 				continue
 			}
-			lod := math.Max(e.bbox.Width(), e.bbox.Height())*rc.ppu < lodPixels
+			lod := !e.infinite() && math.Max(e.bbox.Width(), e.bbox.Height())*rc.ppu < lodPixels
 			rc.id, rc.hash = h, d.entHash(e, lod, rc.ppu)
 			rc.renderEnt(e, geom.Identity, nil, 0)
 		}
@@ -1215,6 +1546,15 @@ func (d *Drawing) patchFor(s *step, acc *applyAcc) Patch {
 	p.Dirty = !d.pristine()
 	p.CanUndo = d.pos > 0
 	p.CanRedo = d.pos < len(d.hist)
+	p.Reordered = len(s.orders) > 0
+	p.Blocks = len(s.blockDefs) > 0 || s.dimSet
+	p.Constraints = s.conChange
+	p.Layouts = s.laySet || len(s.blockDefs) > 0 || len(s.blockSets) > 0
+	for _, c := range s.ents {
+		if (c.before != nil && c.before.paper) || (c.after != nil && c.after.paper) {
+			p.Layouts = true
+		}
+	}
 	return p
 }
 

@@ -29,13 +29,15 @@ const (
 	kLeader
 	kSolid
 	kFace3D
+	kXLine
+	kRay
 )
 
 var kindByType = map[string]kind{
 	"LINE": kLine, "CIRCLE": kCircle, "ARC": kArc, "LWPOLYLINE": kLWPoly, "ELLIPSE": kEllipse,
 	"POINT": kPoint, "TEXT": kText, "MTEXT": kMText, "INSERT": kInsert, "SPLINE": kSpline,
 	"HATCH": kHatch, "DIMENSION": kDimension, "LEADER": kLeader, "SOLID": kSolid, "TRACE": kSolid,
-	"3DFACE": kFace3D, "ATTRIB": kText, "ATTDEF": kText,
+	"3DFACE": kFace3D, "ATTRIB": kText, "ATTDEF": kText, "XLINE": kXLine, "RAY": kRay,
 }
 
 // maxBlockDepth is the nesting limit of blocks (ADR-0078 §6).
@@ -142,9 +144,13 @@ func (e *ent) plainText() string {
 	return e.c.text
 }
 
+// infinite reports whether the entity is a construction line with no end (an XLINE or a RAY): it has
+// no box, lives outside the R-tree and is clipped to the view when it is drawn.
+func (e *ent) infinite() bool { return e.kind == kXLine || e.kind == kRay }
+
 func (e *ent) editable() bool {
 	switch e.kind {
-	case kLine, kCircle, kArc, kLWPoly, kPoly2D, kEllipse, kPoint, kText, kMText, kInsert:
+	case kLine, kCircle, kArc, kLWPoly, kPoly2D, kEllipse, kPoint, kText, kMText, kInsert, kSpline, kXLine, kRay, kDimension, kHatch:
 		return !e.paper && e.obj.Type() != "ATTRIB" && e.obj.Type() != "ATTDEF" && e.extrusionEditable()
 	}
 	return false

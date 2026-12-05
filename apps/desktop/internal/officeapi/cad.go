@@ -24,6 +24,16 @@ import (
 // deeply that it runs out, QueryViewport and Apply answer with Truncated set and the SVG export
 // carries a "truncated" comment. Describe reports Reason "extrusion" for an entity whose extrusion
 // direction is not the world Z axis or its opposite: it is drawn but not editable.
+//
+// The hatch, dimension, block, array and draw-order tools are ops of Apply (see the contract in the
+// documentation of package cad): "add" with type "hatch" or "dimension", "setHatch", "setDimText",
+// "setDimStyle", "block", "insert", "setAttribute", "array" and "drawOrder". Info lists the blocks
+// (name, base point, entity count, bounds, attribute definitions), the dimension styles with the
+// current one and the hatch patterns; Describe says more of an INSERT (its attributes), a HATCH
+// (pattern, scale, angle, loops) and a DIMENSION (kind, measurement, text, style, definition points).
+// A hatch with no closed area at the point fails with "hatch-no-boundary:", a block name already in
+// use with "block-exists:". Patch.Reordered asks the canvas to query the viewport again (the draw order
+// changed) and Patch.Blocks to read Info again.
 type CadAPI struct {
 	o *Office
 }
@@ -38,15 +48,7 @@ type CadOpenResult struct {
 }
 
 func (a *CadAPI) drawing(id string) (*cad.Drawing, error) {
-	s, err := a.o.Sessions().Get(id)
-	if err != nil {
-		return nil, err
-	}
-	d, ok := s.(*cad.Drawing)
-	if !ok {
-		return nil, session.ErrNoSession
-	}
-	return d, nil
+	return sessionAs[*cad.Drawing](a.o.Sessions(), id, func(session.Session) error { return session.ErrNoSession })
 }
 
 func (a *CadAPI) register(d *cad.Drawing) (CadOpenResult, error) {
@@ -107,117 +109,148 @@ func (a *CadAPI) New() (res CadOpenResult, err error) {
 }
 
 // Info returns the summary of an open drawing.
-func (a *CadAPI) Info(sessionID string) (info cad.Info, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return cad.Info{}, err
-	}
-	return d.Info()
+func (a *CadAPI) Info(sessionID string) (cad.Info, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.Info, error) {
+		return d.Info()
+	})
 }
 
 // QueryViewport returns the primitives of the entities in the box (with the guard band already
 // added by the caller) whose hash the client does not hold. See cad.ViewportQuery.
-func (a *CadAPI) QueryViewport(sessionID string, q cad.ViewportQuery) (res cad.ViewportResult, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return cad.ViewportResult{}, err
-	}
-	return d.QueryViewport(q)
+func (a *CadAPI) QueryViewport(sessionID string, q cad.ViewportQuery) (cad.ViewportResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.ViewportResult, error) {
+		return d.QueryViewport(q)
+	})
 }
 
 // Apply runs the ops as one undoable step and returns the patch for the canvas. If an op is
 // invalid nothing changes. See cad.Op.
-func (a *CadAPI) Apply(sessionID string, ops []cad.Op) (p cad.Patch, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return cad.Patch{}, err
-	}
-	return d.Apply(ops)
+func (a *CadAPI) Apply(sessionID string, ops []cad.Op) (cad.Patch, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.Patch, error) {
+		return d.Apply(ops)
+	})
 }
 
 // Snap finds the object snap nearest to (x, y) within the aperture. modes are "endpoint",
-// "midpoint", "center", "intersection" and "nearest".
-func (a *CadAPI) Snap(sessionID string, x, y float64, modes []string, aperture float64) (r cad.SnapResult, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return cad.SnapResult{}, err
-	}
-	return d.Snap(x, y, modes, aperture)
+// "midpoint", "center", "intersection", "nearest", "quadrant", "node", "insertion" and "extension"
+// ("perpendicular", "tangent" and "parallel" need SnapWith). The result carries every candidate in
+// the aperture, nearest first, in Candidates.
+func (a *CadAPI) Snap(sessionID string, x, y float64, modes []string, aperture float64) (cad.SnapResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.SnapResult, error) {
+		return d.Snap(x, y, modes, aperture)
+	})
+}
+
+// SnapWith is Snap with the context of the perpendicular, tangent and parallel snaps: the point the
+// line being drawn starts from and the lines the cursor has hovered. See cad.SnapRequest.
+func (a *CadAPI) SnapWith(sessionID string, req cad.SnapRequest) (cad.SnapResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.SnapResult, error) {
+		return d.SnapAt(req)
+	})
+}
+
+// Grips returns the grips of the entities: the points the user drags (ends, midpoints, centres,
+// quadrants, vertices), each with an index that Apply's setGeometry op takes.
+func (a *CadAPI) Grips(sessionID string, ids []string) ([]cad.GripSet, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) ([]cad.GripSet, error) {
+		return d.Grips(ids)
+	})
+}
+
+// Measure answers the inquiry commands: "dist" (two points), "area" (a polygon or closed entities),
+// "list" (the properties of entities) and "id" (a point). See cad.MeasureRequest.
+func (a *CadAPI) Measure(sessionID string, req cad.MeasureRequest) (cad.MeasureResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.MeasureResult, error) {
+		return d.Measure(req)
+	})
+}
+
+// Construct computes the circles (2P, 3P, tangent-tangent-radius) and the 3-point arc the drawing
+// tools need, in the layout of Apply's add op, so the frontend only previews and adds them.
+func (a *CadAPI) Construct(sessionID string, req cad.ConstructRequest) (cad.ConstructResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.ConstructResult, error) {
+		return d.Construct(req)
+	})
 }
 
 // Pick returns the entities within the aperture of the point, nearest first.
-func (a *CadAPI) Pick(sessionID string, x, y, aperture float64) (hits []cad.PickHit, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	return d.Pick(x, y, aperture)
+func (a *CadAPI) Pick(sessionID string, x, y, aperture float64) ([]cad.PickHit, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) ([]cad.PickHit, error) {
+		return d.Pick(x, y, aperture)
+	})
 }
 
 // SelectBox returns the ids of the entities inside (window) or touching (crossing) a box.
-func (a *CadAPI) SelectBox(sessionID string, minX, minY, maxX, maxY float64, crossing bool) (ids []string, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	return d.SelectBox(minX, minY, maxX, maxY, crossing)
+func (a *CadAPI) SelectBox(sessionID string, minX, minY, maxX, maxY float64, crossing bool) ([]string, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) ([]string, error) {
+		return d.SelectBox(minX, minY, maxX, maxY, crossing)
+	})
 }
 
 // Describe returns the properties of the entities, for the properties panel.
-func (a *CadAPI) Describe(sessionID string, ids []string) (infos []cad.EntityInfo, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	return d.Describe(ids)
+func (a *CadAPI) Describe(sessionID string, ids []string) ([]cad.EntityInfo, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) ([]cad.EntityInfo, error) {
+		return d.Describe(ids)
+	})
+}
+
+// QueryLayout returns the sheet of a layout (ADR-0084): its own entities and the frames of its
+// viewports, and for each live viewport the model already placed on the sheet (scaled, rotated, clipped
+// to the frame, without the layers frozen in the viewport). The ids of a viewport's primitives are those
+// of the model entities. See cad.LayoutQuery and cad.LayoutResult. Info.Layouts lists the tabs.
+func (a *CadAPI) QueryLayout(sessionID string, q cad.LayoutQuery) (cad.LayoutResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.LayoutResult, error) {
+		return d.QueryLayout(q)
+	})
+}
+
+// Plot draws a layout or an area of the model on a sheet at scale and returns an SVG document in
+// millimetres (width, height and viewBox in mm) for the print layer; strokes are physical line weights.
+// A plot that is over the limits fails with "too-large". See cad.PlotRequest.
+func (a *CadAPI) Plot(sessionID string, req cad.PlotRequest) (string, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (string, error) {
+		return d.Plot(req)
+	})
+}
+
+// Constraints returns the parametric constraints of the drawing (ADR-0085): each with its type, the entities
+// it names, its value, its state (ok, redundant, conflict, orphan, unsupported, reference), and the connected
+// groups with their degrees of freedom and status. The ops "addConstraint", "setConstraint",
+// "deleteConstraint" and "solve" of Apply change them; Patch.Constraints says to ask again. Info.Warnings
+// has "autocad-constraints" when the file holds constraints of AutoCAD, which are kept and not applied.
+func (a *CadAPI) Constraints(sessionID string) (cad.ConstraintsResult, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.ConstraintsResult, error) {
+		return d.Constraints()
+	})
 }
 
 // Undo reverts the last Apply and returns the patch.
-func (a *CadAPI) Undo(sessionID string) (p cad.Patch, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return cad.Patch{}, err
-	}
-	return d.Undo()
+func (a *CadAPI) Undo(sessionID string) (cad.Patch, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.Patch, error) {
+		return d.Undo()
+	})
 }
 
 // Redo applies again what Undo reverted and returns the patch.
-func (a *CadAPI) Redo(sessionID string) (p cad.Patch, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return cad.Patch{}, err
-	}
-	return d.Redo()
+func (a *CadAPI) Redo(sessionID string) (cad.Patch, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (cad.Patch, error) {
+		return d.Redo()
+	})
 }
 
 // Serialize returns the DXF text: the text the drawing was opened from if it was not edited,
 // otherwise the edited drawing (AC1015..AC1032 as opened, AC1032 for older and new ones).
-func (a *CadAPI) Serialize(sessionID string) (text string, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return "", err
-	}
-	return d.Serialize()
+func (a *CadAPI) Serialize(sessionID string) (string, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (string, error) {
+		return d.Serialize()
+	})
 }
 
 // ExportSVG returns model space as an SVG document, for ExportAPI.SaveFile.
-func (a *CadAPI) ExportSVG(sessionID string) (svg string, err error) {
-	defer guard(&err)
-	d, err := a.drawing(sessionID)
-	if err != nil {
-		return "", err
-	}
-	return d.ExportSVG()
+func (a *CadAPI) ExportSVG(sessionID string) (string, error) {
+	return withSessionGuarded(a.drawing, sessionID, func(d *cad.Drawing) (string, error) {
+		return d.ExportSVG()
+	})
 }
 
 // Close closes the session. Closing one that is not open is not an error.

@@ -13,7 +13,8 @@ import (
 type patLine struct {
 	angle  float64 // radians
 	base   geom.Pt
-	dx, dy float64 // offset between successive lines: along the line, and across it
+	dx, dy float64   // offset between successive lines: along the line, and across it
+	dashes []float64 // strokes (positive), gaps (negative) and dots (0) along the line; nil: continuous
 }
 
 type pairReader struct {
@@ -238,10 +239,13 @@ func hatchPattern(o *dxf.Object) (lines []patLine, solid bool) {
 		var pl patLine
 		pl.angle = geom.Rad(r.f(53))
 		pl.base = geom.Pt{X: r.f(43), Y: r.f(44)}
-		pl.dx, pl.dy = r.f(45), r.f(46)
+		// 45/46 are the offset vector in the world: bring it into the frame of the line (along it, across it)
+		ox, oy := r.f(45), r.f(46)
+		c, s := math.Cos(-pl.angle), math.Sin(-pl.angle)
+		pl.dx, pl.dy = c*ox-s*oy, s*ox+c*oy
 		nd := r.n(79)
 		for j := 0; j < nd && j < 100; j++ {
-			r.f(49)
+			pl.dashes = append(pl.dashes, r.f(49))
 		}
 		lines = append(lines, pl)
 	}
@@ -263,6 +267,7 @@ func patternSegments(rings [][]geom.Pt, lines []patLine, minSpacing float64) (se
 		return nil, true
 	}
 	work := 0
+	dashBudget := maxDashSegments
 	for _, pl := range lines {
 		if math.Abs(pl.dy) < minSpacing {
 			return nil, false
@@ -283,6 +288,14 @@ func patternSegments(rings [][]geom.Pt, lines []patLine, minSpacing float64) (se
 		cnt := kmax - kmin + 1
 		if cnt > 2000 {
 			return nil, false
+		}
+		// a dashed line whose dashes are too small to see is drawn continuous
+		period := 0.0
+		for _, v := range pl.dashes {
+			period += math.Abs(v)
+		}
+		if period < minSpacing || len(pl.dashes) == 0 {
+			period = 0
 		}
 		work += cnt * edges
 		if work > 4_000_000 {
@@ -309,7 +322,55 @@ func patternSegments(rings [][]geom.Pt, lines []patLine, minSpacing float64) (se
 			}
 			sort.Float64s(ts)
 			for i := 0; i+1 < len(ts); i += 2 {
+				if period > 0 {
+					var more bool
+					if segs, more = dashSegment(segs, o, u, ts[i], ts[i+1], pl.dashes, period, &dashBudget); !more {
+						return nil, false
+					}
+					continue
+				}
 				segs = append(segs, o.Add(u.Mul(ts[i])), o.Add(u.Mul(ts[i+1])))
+			}
+		}
+	}
+	return segs, true
+}
+
+// maxDashSegments caps the strokes of the dashed lines of one hatch.
+const maxDashSegments = 400_000
+
+// dashSegment adds to segs the strokes of the dash pattern that fall on the part [ta, tb] of the line
+// that goes through o along u; the pattern starts at o. It returns false when the budget is spent.
+func dashSegment(segs []geom.Pt, o, u geom.Pt, ta, tb float64, dashes []float64, period float64, budget *int) ([]geom.Pt, bool) {
+	if tb <= ta {
+		return segs, true
+	}
+	if (tb-ta)/period > float64(*budget) {
+		return segs, false
+	}
+	pos := math.Floor(ta/period) * period
+	dot := period * 0.01
+	for pos < tb {
+		for _, e := range dashes {
+			l := math.Abs(e)
+			if e >= 0 {
+				a, b := pos, pos+e
+				if e == 0 {
+					b = pos + dot
+				}
+				if b > ta && a < tb {
+					a, b = math.Max(a, ta), math.Min(b, tb)
+					if b > a {
+						if *budget--; *budget < 0 {
+							return segs, false
+						}
+						segs = append(segs, o.Add(u.Mul(a)), o.Add(u.Mul(b)))
+					}
+				}
+			}
+			pos += l
+			if pos >= tb {
+				break
 			}
 		}
 	}

@@ -9,6 +9,10 @@ import (
 	"clarae/apps/desktop/internal/office/cad/geom"
 )
 
+// extensionReach is how many apertures away from the cursor an entity may end and still offer its
+// prolongation to the extension snap.
+const extensionReach = 60
+
 type snapCand struct {
 	p    geom.Pt
 	kind string
@@ -17,7 +21,8 @@ type snapCand struct {
 	dist float64
 }
 
-var snapPrio = map[string]int{SnapEndpoint: 1, SnapCenter: 2, SnapMidpoint: 3, SnapIntersection: 4, SnapNearest: 9}
+var snapPrio = map[string]int{SnapEndpoint: 1, SnapNode: 1, SnapInsertion: 1, SnapCenter: 2, SnapQuadrant: 3, SnapMidpoint: 3, SnapIntersection: 4,
+	SnapPerpendicular: 5, SnapTangent: 5, SnapParallel: 6, SnapExtension: 7, SnapNearest: 9}
 
 // curvesOf returns the segments and arcs of an entity, for the snaps.
 func curvesOf(e *ent) []geom.Curve {
@@ -78,17 +83,29 @@ func wcsArc(a geom.Arc, m geom.Affine) geom.Arc {
 }
 
 // Snap finds the snap point nearest to (x, y) within the aperture (drawing units) among the modes.
+// See SnapAt for the modes that need a starting point.
 func (d *Drawing) Snap(x, y float64, modes []string, aperture float64) (SnapResult, error) {
+	return d.SnapAt(SnapRequest{X: x, Y: y, Aperture: aperture, Modes: modes})
+}
+
+// SnapAt is Snap with a request: perpendicular, tangent and parallel snaps need From, parallel the
+// lines in RefIDs. The result is the best candidate and, in Candidates, all of them nearest first.
+func (d *Drawing) SnapAt(req SnapRequest) (SnapResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
 		return SnapResult{}, ErrClosed
 	}
+	x, y, aperture := req.X, req.Y, req.Aperture
 	if !finiteAll(x, y, aperture) || !(aperture > 0) {
 		return SnapResult{}, &dxf.Error{Msg: "invalid snap request"}
 	}
+	var from *geom.Pt
+	if req.FromX != nil && req.FromY != nil && finiteAll(*req.FromX, *req.FromY) {
+		from = &geom.Pt{X: *req.FromX, Y: *req.FromY}
+	}
 	want := map[string]bool{}
-	for _, m := range modes {
+	for _, m := range req.Modes {
 		want[m] = true
 	}
 	p := geom.Pt{X: x, Y: y}
@@ -110,7 +127,7 @@ func (d *Drawing) Snap(x, y float64, modes []string, aperture float64) (SnapResu
 		c  geom.Curve
 		id string
 	}
-	var all []owned
+	var all, exact []owned // exact: the lines and arcs themselves (an ellipse is a chain of tiny segments)
 	for _, rid := range rids {
 		e := d.byRid[rid]
 		if l := d.layerFor(e.layer); l != nil && !l.visible() {
@@ -119,15 +136,38 @@ func (d *Drawing) Snap(x, y float64, modes []string, aperture float64) (SnapResu
 		o := e.obj
 		switch e.kind {
 		case kPoint:
-			add(pt(o, 10, 20), SnapEndpoint, e.handle)
+			if want[SnapNode] {
+				add(pt(o, 10, 20), SnapNode, e.handle)
+			} else {
+				add(pt(o, 10, 20), SnapEndpoint, e.handle)
+			}
 		case kText, kMText, kInsert:
-			add(e.ocs().Apply(pt(o, 10, 20)), SnapEndpoint, e.handle)
+			if want[SnapInsertion] {
+				add(e.ocs().Apply(pt(o, 10, 20)), SnapInsertion, e.handle)
+			} else {
+				add(e.ocs().Apply(pt(o, 10, 20)), SnapEndpoint, e.handle)
+			}
 		case kEllipse:
 			el := ellipseOf(o)
 			add(el.C, SnapCenter, e.handle)
 			if el.Sweep() < 2*math.Pi-1e-9 {
 				add(el.At(el.T0), SnapEndpoint, e.handle)
 				add(el.At(el.T0+el.Sweep()), SnapEndpoint, e.handle)
+			}
+			if want[SnapQuadrant] && el.Ratio > 0 {
+				for k := 0; k < 4; k++ {
+					if t := float64(k) * math.Pi / 2; (geom.Arc{A0: el.T0, A1: el.T1}).Contains(t) {
+						add(el.At(t), SnapQuadrant, e.handle)
+					}
+				}
+			}
+		case kXLine, kRay:
+			if e.kind == kRay {
+				add(pt(o, 10, 20), SnapEndpoint, e.handle)
+			}
+			if c, ok := infiniteCurve(e); ok {
+				all = append(all, owned{c, e.handle})
+				exact = append(exact, owned{c, e.handle})
 			}
 		}
 		for _, c := range curvesOf(e) {
@@ -142,12 +182,88 @@ func (d *Drawing) Snap(x, y float64, modes []string, aperture float64) (SnapResu
 					add(c.Arc.End(), SnapEndpoint, e.handle)
 					add(c.Arc.Mid(), SnapMidpoint, e.handle)
 				}
+				if want[SnapQuadrant] {
+					for k := 0; k < 4; k++ {
+						if ang := float64(k) * math.Pi / 2; c.Arc.Contains(ang) {
+							add(geom.Polar(c.Arc.C, c.Arc.R, ang), SnapQuadrant, e.handle)
+						}
+					}
+				}
 			} else {
 				add(c.A, SnapEndpoint, e.handle)
 				add(c.B, SnapEndpoint, e.handle)
 				add(c.A.Mid(c.B), SnapMidpoint, e.handle)
 			}
 			all = append(all, owned{c, e.handle})
+			exact = append(exact, owned{c, e.handle})
+		}
+	}
+	if want[SnapExtension] {
+		// the prolongation of a line or an arc is looked for further from the cursor than the aperture:
+		// the cursor is beyond the end of the entity
+		wide := d.visibleRids(box.Expand(extensionReach * aperture))
+		if len(wide) > 400 {
+			wide = wide[:400]
+		}
+		for _, rid := range wide {
+			e := d.byRid[rid]
+			if l := d.layerFor(e.layer); l != nil && !l.visible() {
+				continue
+			}
+			if e.kind != kLine && e.kind != kArc {
+				continue
+			}
+			for _, c := range curvesOf(e) {
+				if c.IsArc {
+					if v := p.Sub(c.Arc.C); v.Len() > geom.Eps && !c.Arc.IsFull() && !c.Arc.Contains(v.Angle()) {
+						add(geom.Polar(c.Arc.C, c.Arc.R, v.Angle()), SnapExtension, e.handle)
+					}
+					continue
+				}
+				dir := c.B.Sub(c.A)
+				if l2 := dir.Dot(dir); l2 > 0 {
+					if t := p.Sub(c.A).Dot(dir) / l2; t < 0 || t > 1 {
+						add(c.A.Add(dir.Mul(t)), SnapExtension, e.handle)
+					}
+				}
+			}
+		}
+	}
+	if from != nil {
+		if want[SnapPerpendicular] {
+			for _, oc := range exact {
+				for _, q := range geom.PerpendicularFeet(*from, oc.c, false) {
+					add(q, SnapPerpendicular, oc.id)
+				}
+			}
+		}
+		if want[SnapTangent] {
+			for _, oc := range exact {
+				if !oc.c.IsArc {
+					continue
+				}
+				for _, q := range geom.TangentPoints(*from, oc.c.Arc.C, oc.c.Arc.R) {
+					if oc.c.Arc.Contains(q.Sub(oc.c.Arc.C).Angle()) {
+						add(q, SnapTangent, oc.id)
+					}
+				}
+			}
+		}
+		if want[SnapParallel] {
+			seen := map[string]bool{}
+			for _, id := range req.RefIDs {
+				e := d.ents[id]
+				if e == nil || e.kind != kLine || seen[id] {
+					continue
+				}
+				seen[id] = true
+				dir := pt(e.obj, 11, 21).Sub(pt(e.obj, 10, 20)).Unit()
+				if dir == (geom.Pt{}) {
+					continue
+				}
+				t := p.Sub(*from).Dot(dir)
+				add(from.Add(dir.Mul(t)), SnapParallel, id)
+			}
 		}
 	}
 	if want[SnapIntersection] && len(all) > 1 {
@@ -170,35 +286,40 @@ func (d *Drawing) Snap(x, y float64, modes []string, aperture float64) (SnapResu
 			}
 		}
 	}
-	best := pickCand(cands)
-	if best == nil && want[SnapNearest] {
-		var nearest []snapCand
+	if len(cands) == 0 && want[SnapNearest] {
 		for _, oc := range all {
 			dd, q := geom.DistPtCurve(p, oc.c)
 			if dd <= aperture {
-				nearest = append(nearest, snapCand{q, SnapNearest, oc.id, 9, dd})
+				cands = append(cands, snapCand{q, SnapNearest, oc.id, snapPrio[SnapNearest], dd})
 			}
 		}
-		best = pickCand(nearest)
 	}
-	if best == nil {
+	if len(cands) == 0 {
 		return SnapResult{}, nil
 	}
-	return SnapResult{Found: true, X: best.p.X, Y: best.p.Y, Kind: best.kind, ID: best.id}, nil
-}
-
-func pickCand(c []snapCand) *snapCand {
-	if len(c) == 0 {
-		return nil
-	}
-	best := &c[0]
-	for i := 1; i < len(c); i++ {
-		q := &c[i]
-		if q.dist < best.dist-1e-12 || (math.Abs(q.dist-best.dist) <= 1e-12 && q.prio < best.prio) {
-			best = q
+	sort.SliceStable(cands, func(i, j int) bool {
+		a, b := cands[i], cands[j]
+		if math.Abs(a.dist-b.dist) > 1e-12 {
+			return a.dist < b.dist
+		}
+		return a.prio < b.prio
+	})
+	var list []SnapResult
+	for _, c := range cands {
+		dup := false
+		for _, r := range list {
+			if r.Kind == c.kind && math.Abs(r.X-c.p.X) < 1e-9 && math.Abs(r.Y-c.p.Y) < 1e-9 {
+				dup = true
+				break
+			}
+		}
+		if !dup && len(list) < 32 {
+			list = append(list, SnapResult{Found: true, X: c.p.X, Y: c.p.Y, Kind: c.kind, ID: c.id})
 		}
 	}
-	return best
+	best := list[0]
+	best.Candidates = list
+	return best, nil
 }
 
 // ---- picking ----
@@ -298,7 +419,7 @@ func (d *Drawing) Pick(x, y, aperture float64) ([]PickHit, error) {
 	if len(rids) > 5000 {
 		rids = rids[:5000]
 	}
-	rc := &rctx{d: d, ppu: 1 / aperture, tol: 0.35 * aperture, noView: true, noLOD: true, budget: maxPrimitives, visits: maxVisits}
+	rc := &rctx{d: d, ppu: 1 / aperture, tol: 0.35 * aperture, noView: true, noLOD: true, budget: maxPrimitives, visits: maxVisits, view: box.Expand(aperture * 4)}
 	var hits []PickHit
 	for _, rid := range rids {
 		e := d.byRid[rid]
@@ -345,7 +466,7 @@ func (d *Drawing) SelectBox(minX, minY, maxX, maxY float64, crossing bool) ([]st
 		if l := d.layerFor(e.layer); l != nil && !l.visible() {
 			continue
 		}
-		if crossing || box.ContainsBox(e.bbox) {
+		if crossing || (!e.infinite() && box.ContainsBox(e.bbox)) {
 			out = append(out, e.handle)
 			if len(out) >= 100_000 {
 				break
@@ -406,6 +527,17 @@ func (d *Drawing) Describe(ids []string) ([]EntityInfo, error) {
 			info.Pts = []float64{el.C.X, el.C.Y, el.Major.X, el.Major.Y, el.Ratio, el.T0, el.T1}
 		case kPoint:
 			info.Pts = []float64{o.Float(10, 0), o.Float(20, 0)}
+		case kXLine, kRay:
+			info.Pts = []float64{o.Float(10, 0), o.Float(20, 0), o.Float(11, 0), o.Float(21, 0)}
+		case kSpline:
+			s, fit := splineOf(o)
+			pts := fit
+			if s != nil {
+				pts = s.Ctrl
+			}
+			for _, p := range pts {
+				info.Pts = append(info.Pts, p.X, p.Y)
+			}
 		case kText, kMText:
 			p, rot := m.Apply(pt(o, 10, 20)), textRotation(o)
 			if m.Det() < 0 {
@@ -420,6 +552,15 @@ func (d *Drawing) Describe(ids []string) ([]EntityInfo, error) {
 			}
 			info.Pts = []float64{p.X, p.Y, o.Float(41, 1), o.Float(42, 1), rot}
 			info.Block = o.Str(2, "")
+			info.Attributes = attributeInfos(o)
+		case kHatch:
+			hi := hatchInfo(o)
+			info.Hatch = &hi
+		case kDimension:
+			info.Dim = dimInfo(o)
+			if info.Dim != nil {
+				info.Pts = info.Dim.Pts
+			}
 		}
 		out = append(out, info)
 	}

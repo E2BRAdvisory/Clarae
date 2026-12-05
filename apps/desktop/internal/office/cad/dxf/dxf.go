@@ -107,21 +107,33 @@ func (o *Object) Index(code, n int) int {
 	return -1
 }
 
-// Set replaces the first value with the code, or inserts a pair before the extended data (codes from
-// 1000) and the extension dictionaries, or at the end.
+// Set replaces the first value with the code, or inserts a pair at TailIndex.
 func (o *Object) Set(code int, v string) {
 	if i := o.Index(code, 0); i >= 0 {
 		o.Pairs[i].Value = v
 		return
 	}
-	at := len(o.Pairs)
-	for i := 1; i < len(o.Pairs); i++ {
-		if o.Pairs[i].Code >= 1000 || o.Pairs[i].Code == 102 {
-			at = i
+	o.insert(o.TailIndex(), Pair{code, v})
+}
+
+// TailIndex is where a pair is appended to the data of the object: before the extended data (codes from
+// 1000) and the extension dictionary and reactor groups (102) that follow the first subclass marker, or
+// at the end. The 102 groups that come before the subclass markers (right after the handle) are part of
+// the header of the object: data never goes in front of the markers.
+func (o *Object) TailIndex() int {
+	start := 1
+	for i := range o.Pairs {
+		if o.Pairs[i].Code == 100 {
+			start = i + 1
 			break
 		}
 	}
-	o.insert(at, Pair{code, v})
+	for i := start; i < len(o.Pairs); i++ {
+		if o.Pairs[i].Code >= 1000 || o.Pairs[i].Code == 102 {
+			return i
+		}
+	}
+	return len(o.Pairs)
 }
 
 // SetFloat is Set with a formatted number.

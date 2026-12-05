@@ -48,7 +48,7 @@ func TestHatchPatternIsClippedToItsBoundary(t *testing.T) {
 	// a 10 x 10 square, 45 degree lines every 2 units (perpendicular offset 2)
 	src := hatchDoc(pairs(0, "HATCH", 5, "A1", 8, "0", 10, "0", 20, "0", 30, "0", 210, "0", 220, "0", 230, "1", 2, "ANSI31", 70, "0", 71, "0",
 		91, "1", 92, "7", 72, "0", 73, "1", 93, "4", 10, "0", 20, "0", 10, "10", 20, "0", 10, "10", 20, "10", 10, "0", 20, "10", 97, "0",
-		75, "0", 76, "1", 52, "0", 41, "1", 77, "0", 78, "1", 53, "45", 43, "0", 44, "0", 45, "0", 46, "2", 79, "0", 98, "0"))
+		75, "0", 76, "1", 52, "0", 41, "1", 77, "0", 78, "1", 53, "45", 43, "0", 44, "0", 45, "-1.4142135624", 46, "1.4142135624", 79, "0", 98, "0"))
 	d, err := OpenText(src)
 	if err != nil {
 		t.Fatal(err)
@@ -143,8 +143,11 @@ func TestSplineAndEllipseTransforms(t *testing.T) {
 		t.Fatalf("%+v", m["B2"])
 	}
 	p := apply(t, d, Op{Op: "rotate", IDs: []string{"B2", "B1"}, Angle: 90})
-	if len(p.Skipped) != 1 || p.Skipped[0] != "B1" {
-		t.Fatalf("a spline is render-only: %+v", p.Skipped)
+	if len(p.Skipped) != 0 {
+		t.Fatalf("a spline is edited since the second wave of the editor: %+v", p.Skipped)
+	}
+	if xs, ys := d.ents["B1"].obj.Floats(11), d.ents["B1"].obj.Floats(21); len(xs) != 3 || !near(xs[1], -5) || !near(ys[1], 5) || !near(ys[2], 10) {
+		t.Fatalf("the fit points of the spline turn with it: %v %v", xs, ys)
 	}
 	if got := d.ents["B2"].obj.Float(21, 0); !near(got, 4) {
 		t.Fatalf("major axis %v", got)

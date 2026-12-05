@@ -134,6 +134,7 @@ func (d *Drawing) styleIndex(r resolved) int {
 		}
 	}
 	d.styles = append(d.styles, s)
+	d.styleLW = append(d.styleLW, int16(w))
 	d.styleIdx[k] = len(d.styles) - 1
 	return len(d.styles) - 1
 }
@@ -171,7 +172,7 @@ func (d *Drawing) blockBox(b *block, depth int) geom.BBox {
 	box := geom.EmptyBox()
 	for _, e := range b.ents {
 		e.bbox = d.entBox(e.obj, e.kind, depth)
-		if !e.paper {
+		if !e.paper && (e.obj.Type() != "ATTDEF" || e.obj.Int(70, 0)&2 != 0) { // an attribute definition is not drawn
 			box = box.Union(e.bbox)
 		}
 	}
@@ -237,8 +238,8 @@ func (d *Drawing) entBox(o *dxf.Object, k kind, depth int) geom.BBox {
 		if e.Ratio > 0 {
 			b = e.BBox()
 		}
-	case kPoint:
-		b = geom.BoxOf(pt(o, 10, 20))
+	case kPoint, kXLine, kRay:
+		b = geom.BoxOf(pt(o, 10, 20)) // a construction line is infinite: its box is its base point
 	case kText, kMText:
 		b = textBox(o, textRotation(o))
 	case kInsert:
@@ -324,6 +325,10 @@ type rctx struct {
 	cut    bool // the query stopped short: a budget ran out
 	arena  []float64
 	hatch  bool // hatches draw patterns (ExportSVG too)
+	// paperOK lets renderEnt draw paper-space entities (the sheet of a layout); frozen is the set of
+	// upper-case layer names frozen in the viewport being drawn (ADR-0084).
+	paperOK bool
+	frozen  map[string]bool
 }
 
 func (rc *rctx) alloc(n int) []float64 {
@@ -425,6 +430,14 @@ func (rc *rctx) chain(vs []geom.Vertex, closed bool, xf geom.Affine, st int) {
 }
 
 func (rc *rctx) visibleLayer(e *ent, parent *resolved) bool {
+	if rc.frozen != nil {
+		if rc.frozen[strings.ToUpper(e.layer)] {
+			return false
+		}
+		if parent != nil && parent.layer != nil && rc.frozen[strings.ToUpper(parent.layer.name)] {
+			return false
+		}
+	}
 	l := rc.d.layerFor(e.layer)
 	if l != nil && !l.visible() {
 		return false
@@ -437,7 +450,7 @@ func (rc *rctx) visibleLayer(e *ent, parent *resolved) bool {
 
 // renderEnt draws one entity under xf. parent is the resolved style of the INSERT it is in.
 func (rc *rctx) renderEnt(e *ent, xf geom.Affine, parent *resolved, depth int) {
-	if rc.budget <= 0 || e.paper || !rc.visit() {
+	if rc.budget <= 0 || (e.paper && !rc.paperOK) || !rc.visit() {
 		return
 	}
 	d := rc.d
@@ -447,7 +460,7 @@ func (rc *rctx) renderEnt(e *ent, xf geom.Affine, parent *resolved, depth int) {
 	}
 	r := d.resolve(e, parent)
 	// LOD: a box under 1.5 px is a point.
-	if !rc.noLOD && e.kind != kUnknown && e.kind != kPoint && e.bbox.Finite() {
+	if !rc.noLOD && e.kind != kUnknown && e.kind != kPoint && !e.infinite() && e.bbox.Finite() {
 		bb := e.bbox
 		if !xf.IsIdentity() {
 			bb = xf.BoxOfBox(bb)
@@ -525,6 +538,10 @@ func (rc *rctx) renderEnt(e *ent, xf geom.Affine, parent *resolved, depth int) {
 			rc.primitive(KindEllipse, p, style())
 		} else {
 			rc.chainPts(el.Tessellate(rc.tol/scaleOr1(xf.ScaleFactor())), el.Sweep() >= 2*math.Pi-1e-9, xf, style())
+		}
+	case kXLine, kRay:
+		if a, b, ok := clipInfinite(pt(o, 10, 20), pt(o, 11, 21), e.kind == kRay, xf, rc.view); ok {
+			rc.line(a, b, style())
 		}
 	case kPoint:
 		p := rc.alloc(2)
@@ -671,6 +688,9 @@ func (rc *rctx) hatchPrim(o *dxf.Object, xf geom.Affine, st int) {
 		tl := make([]patLine, len(lines))
 		for i, l := range lines {
 			tl[i] = patLine{angle: l.angle + ang, base: xf.Apply(l.base), dx: l.dx * sf, dy: l.dy * sf}
+			for _, v := range l.dashes {
+				tl[i].dashes = append(tl[i].dashes, v*sf)
+			}
 			if xf.Det() < 0 { // a mirror turns the lines the other way and flips the row offset
 				tl[i].angle = xf.ApplyVec(geom.Pt{X: math.Cos(l.angle), Y: math.Sin(l.angle)}).Angle()
 				tl[i].dy = -l.dy * sf
@@ -757,6 +777,9 @@ func (rc *rctx) blockEnts(blk *block, xf geom.Affine, parent *resolved, depth in
 		if !rc.visit() {
 			return
 		}
+		if be.obj.Type() == "ATTDEF" && be.obj.Int(70, 0)&2 == 0 {
+			continue // an attribute definition is not drawn: the ATTRIB of the insert is (a constant one is text of the block)
+		}
 		if !rc.noView && be.bbox.Finite() && !xf.BoxOfBox(be.bbox).Intersects(rc.view) {
 			continue
 		}
@@ -775,6 +798,14 @@ func (d *Drawing) entHash(e *ent, lod bool, ppu float64) uint32 {
 	case kInsert, kDimension:
 		h = mix(h, d.blockHash(d.blocks[strings.ToUpper(e.obj.Str(2, ""))], 0))
 		h = mix(h, d.epoch)
+	case kXLine, kRay:
+		// what is drawn is the part inside the view
+		q := d.view.q
+		for _, v := range []float64{q.MinX, q.MinY, q.MaxX, q.MaxY} {
+			h = mix(h, uint32(math.Float64bits(v)>>32))
+			h = mix(h, uint32(math.Float64bits(v))) //nolint:gosec // a hash input: the low bits are what matters
+		}
+		return h
 	}
 	if lod {
 		return mix(h, 1)
@@ -815,7 +846,7 @@ func (d *Drawing) QueryViewport(q ViewportQuery) (ViewportResult, error) {
 			continue
 		}
 		res.Visible = append(res.Visible, e.handle)
-		lod := math.Max(e.bbox.Width(), e.bbox.Height())*rc.ppu < lodPixels
+		lod := !e.infinite() && math.Max(e.bbox.Width(), e.bbox.Height())*rc.ppu < lodPixels
 		h := d.entHash(e, lod, rc.ppu)
 		if q.Known != nil && q.Known[e.handle] == h {
 			continue
@@ -839,6 +870,12 @@ type rtreeRect = rtree.Rect
 func bitsTrailingZeros(v uint64) int { return bits.TrailingZeros64(v) }
 
 func (d *Drawing) visibleRids(view geom.BBox) []int {
+	rids := d.withInfinite(d.treeRids(view), view)
+	d.byDrawOrder(rids)
+	return rids
+}
+
+func (d *Drawing) treeRids(view geom.BBox) []int {
 	var rids []int
 	// Few hits: sort them. Many: mark them in a bitmap and read it back in order (rid is the draw
 	// order), which is linear.
