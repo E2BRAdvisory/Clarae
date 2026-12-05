@@ -13,7 +13,8 @@
     "aiAssistant": true,
     "embeddedBrowser": true,
     "terminal": true,
-    "presence": true
+    "presence": true,
+    "mcpServer": true
   },
   "web": {
     "localFolders": false,
@@ -29,6 +30,7 @@
     "aiAssistant": false,
     "embeddedBrowser": false,
     "terminal": false,
-    "presence": true
+    "presence": true,
+    "mcpServer": false
   }
 }

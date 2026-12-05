@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"clarae/apps/desktop/internal/app"
+	"clarae/apps/desktop/internal/office/blank"
 	"clarae/apps/desktop/internal/officeapi"
 	"clarae/apps/desktop/internal/platform"
 	"clarae/apps/desktop/internal/shell"
@@ -101,7 +102,7 @@ func run() int {
 	guard, guardWindow := shell.NewWailsCloseGuard(func() { lc.ArmWatchdog() })
 	host := shell.NewHost()
 	host.SetDataDir(dataDir)
-	a := app.New(app.Options{DataDir: dataDir, LegacyDataDir: dd.LegacyDir, Logger: logger, Version: Version, Host: host})
+	a := app.New(app.Options{DataDir: dataDir, LegacyDataDir: dd.LegacyDir, Logger: logger, Version: Version, Host: host, OfficeBlank: blank.Blank})
 	lc = shell.NewLifecycle(a, guard)
 	// The separate window of the terminal goes when the application stops (the sessions go with the core).
 	lc.CloseWindowsOnStop(func() { host.CloseTerminalWindow(context.Background()) })

@@ -93,6 +93,23 @@ const (
 	ErrCodeTerminalFailed = "terminal-failed"
 )
 
+// Codes of the MCP server for external agents (MCPAPI, MCPSettings; ADR-0079). The tools of the server
+// have codes of their own, the first word of the text of an error result (internal/mcpserver).
+const (
+	// ErrCodeMCPUnavailable: no MCP server here (the browser: capability mcpServer).
+	ErrCodeMCPUnavailable = "mcp-unavailable"
+	// ErrCodeMCPInvalidPort: the port is outside 1024-65535.
+	ErrCodeMCPInvalidPort = "mcp-invalid-port"
+	// ErrCodeMCPInvalidVault: the list of vaults has a path that is not absolute, or is too long.
+	ErrCodeMCPInvalidVault = "mcp-invalid-vault"
+	// ErrCodeMCPPortInUse: MCPStatus.Error, another program has the port.
+	ErrCodeMCPPortInUse = "mcp-port-in-use"
+	// ErrCodeMCPListenFailed: MCPStatus.Error, the listener could not be opened for another reason.
+	ErrCodeMCPListenFailed = "mcp-listen-failed"
+	// ErrCodeMCPDisabled: MCPStatus.Error, the profile of the organization turns the function off.
+	ErrCodeMCPDisabled = "mcp-disabled"
+)
+
 // codedError is a binding error with a stable code; Unwrap keeps the cause
 // for errors.Is in Go callers.
 type codedError struct {

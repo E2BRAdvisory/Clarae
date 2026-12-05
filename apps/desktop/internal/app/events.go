@@ -26,6 +26,12 @@ var (
 		"Progress of an import job.")
 	EventImportDone = events.New[ImportDonePayload]("importer:done",
 		"An import job ended (completed, cancelled or failed).")
+	EventMCPStatus = events.New[MCPStatus]("mcp:status",
+		"The MCP server for external agents started, stopped, failed to open its port or changed its number of sessions (desktop only).")
+	EventVaultPathsRenamed = events.New[PathsRenamedPayload]("vault:paths-renamed",
+		"A file or folder of an open vault was renamed or moved by the core on its own (an agent through the MCP server), not by the UI: `from` and `to` may be folders (every path below them moved too). Tabs, bookmarks and icons follow it.")
+	EventVaultPathRemoved = events.New[PathRemovedPayload]("vault:path-removed",
+		"A file or folder of an open vault was moved to the trash by the core on its own (an agent through the MCP server), not by the UI: `path` may be a folder (everything below it went too).")
 	// EventBeforeClose asks the frontend to write its pending edits before the desktop app quits;
 	// it answers by calling the runtime Quit again (packages/workbench/src/app/lifecycle.ts). Sent
 	// by main.go, outside the App.
@@ -39,6 +45,19 @@ type FileChangedPayload struct {
 	VaultID string       `json:"vaultId"`
 	Paths   []string     `json:"paths"`
 	Changes []FileChange `json:"changes,omitempty"`
+}
+
+// PathsRenamedPayload accompanies EventVaultPathsRenamed.
+type PathsRenamedPayload struct {
+	VaultID string `json:"vaultId"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+}
+
+// PathRemovedPayload accompanies EventVaultPathRemoved.
+type PathRemovedPayload struct {
+	VaultID string `json:"vaultId"`
+	Path    string `json:"path"`
 }
 
 // IndexProgressPayload accompanies EventIndexProgress.

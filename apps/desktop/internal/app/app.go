@@ -52,6 +52,11 @@ type Options struct {
 	// NativeViews returns the driver of the native web views (nil = ask the Host, if it is a
 	// NativeViewHost). Tests give a webview.Fake.
 	NativeViews func() webview.Driver
+	// OfficeBlank makes a new empty document of the office suite ("sheet", "textdoc", "deck", "cad")
+	// and returns it with its extension, for the create_file tool of the MCP server (ADR-0079). The
+	// document engines are not part of this package (clarae-core.wasm, ADR-0074 §6): the desktop passes
+	// office/blank.Blank; nil means that agents cannot create office documents.
+	OfficeBlank func(kind string) ([]byte, string, error)
 }
 
 // App is the backend root. Bound API structs hold a pointer to it.
@@ -69,14 +74,16 @@ type App struct {
 	emitterMu sync.RWMutex                   // guards emitter (tests swap it while indexing runs)
 	mu        sync.Mutex
 	vaults    map[string]*openVault
-	opening   map[string]*vaultOpening // opens in progress, by vault id (guarded by mu)
-	pending   []string                 // clarae:// URLs received before the frontend was ready (guarded by mu)
-	ready     bool                     // the frontend can receive events: DomReady was called (guarded by mu)
-	updates   updaterState             // the update channel (none in the browser build)
-	ai        aiState                  // the writing assistant (inactive; none in the browser build)
-	views     webviewState             // the browser inside the tab of an application (desktop with a driver; none in the browser build)
-	presence  *presence.Hub            // live presence on shared vaults (M25), same code in the browser core
-	terminal  terminalState            // the integrated terminal (desktop; none in the browser build)
+	opening   map[string]*vaultOpening       // opens in progress, by vault id (guarded by mu)
+	owners    map[string]map[string]struct{} // who keeps each open vault open: "ui", "mcp:<session>" (guarded by mu; vault_owners.go)
+	pending   []string                       // clarae:// URLs received before the frontend was ready (guarded by mu)
+	ready     bool                           // the frontend can receive events: DomReady was called (guarded by mu)
+	updates   updaterState                   // the update channel (none in the browser build)
+	ai        aiState                        // the writing assistant (inactive; none in the browser build)
+	views     webviewState                   // the browser inside the tab of an application (desktop with a driver; none in the browser build)
+	presence  *presence.Hub                  // live presence on shared vaults (M25), same code in the browser core
+	terminal  terminalState                  // the integrated terminal (desktop; none in the browser build)
+	mcp       mcpState                       // the MCP server for external agents (desktop; none in the browser build)
 	// reconciler runs the reconciles of the mounts one at a time (requestReconcile).
 	reconciler coalescer
 }
@@ -168,6 +175,7 @@ func New(opts Options) *App {
 	a.initPresence()
 	a.initWebViews()
 	a.initTerminal()
+	a.initMCP()
 	return a
 }
 
@@ -211,6 +219,7 @@ func (a *App) Startup(ctx context.Context) {
 	} else {
 		a.applyLockTimeout() // the user's own choice applies without a server
 	}
+	a.applyMCP() // the saved settings and the profile in force: the server starts here when the user turned it on
 	a.sync.Start(ctx)
 	a.auth.Restore(ctx)
 	a.startUpdater(ctx)
@@ -239,6 +248,7 @@ func (a *App) DomReady(_ context.Context) {
 	for _, u := range pending {
 		a.HandleURL(u)
 	}
+	a.mcpWindowReady()
 }
 
 // Shutdown releases what Startup and the open vaults hold (the desktop shell calls it from shell.Lifecycle.Stop). It is
@@ -247,6 +257,7 @@ func (a *App) Shutdown(_ context.Context) {
 	// First: the shells are processes of the user and have to be gone within the watchdog of the quit,
 	// and ending them touches neither the vaults nor the database.
 	a.shutdownTerminal()
+	a.shutdownMCP() // its sessions hold vaults, and the port goes back at once
 	a.presence.Close()
 	a.shutdownAI()
 	// Before a.mu: closing a view waits for the UI thread, which on quitting is the one running this,
@@ -365,7 +376,11 @@ func (a *App) vault(id string) (*openVault, error) {
 // openVault opens (or returns the already open) vault at path. Concurrent
 // calls for the same vault share one open; a failed open leaves nothing
 // behind, so a later call tries again.
-func (a *App) openVault(path string) (VaultInfo, error) {
+func (a *App) openVault(path string) (VaultInfo, error) { return a.openVaultRemember(path, true) }
+
+// openVaultRemember is openVault; remember says whether the vault goes to the recent vaults of the
+// user (an agent that opens one does not reorder them).
+func (a *App) openVaultRemember(path string, remember bool) (VaultInfo, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return VaultInfo{}, err
@@ -393,7 +408,7 @@ func (a *App) openVault(path string) (VaultInfo, error) {
 		a.mu.Unlock()
 		close(op.done)
 	}()
-	op.info, op.err = a.doOpenVault(abs, id)
+	op.info, op.err = a.doOpenVault(abs, id, remember)
 	return op.info, op.err
 }
 
@@ -402,7 +417,7 @@ var testHookOpenVault func()
 
 // doOpenVault builds and registers an open vault; openVault makes sure only
 // one call per id runs at a time.
-func (a *App) doOpenVault(abs, id string) (VaultInfo, error) {
+func (a *App) doOpenVault(abs, id string, remember bool) (VaultInfo, error) {
 	if testHookOpenVault != nil {
 		testHookOpenVault()
 	}
@@ -479,8 +494,10 @@ func (a *App) doOpenVault(abs, id string) (VaultInfo, error) {
 	a.vaults[id] = v
 	a.mu.Unlock()
 
-	if err := a.rememberVault(info); err != nil {
-		log.Warn().Err(err).Msg("remember vault")
+	if remember {
+		if err := a.rememberVault(info); err != nil {
+			log.Warn().Err(err).Msg("remember vault")
+		}
 	}
 	if err := a.sync.Attach(ctx, id, fsys); err != nil {
 		log.Warn().Err(err).Msg("sync state unavailable")
@@ -553,6 +570,7 @@ func (a *App) closeVaultLocked(id string, v *openVault) {
 	search.Forget(v.IndexDB)
 	_ = v.IndexDB.Close()
 	delete(a.vaults, id)
+	delete(a.owners, id)
 }
 
 // testHookBeforeVaultRemoval runs in closeVaultsAndViews just before the vaults leave a.vaults (tests).

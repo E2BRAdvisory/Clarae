@@ -97,6 +97,15 @@ export interface CoreCapabilities {
    * Watch answers `disabled` and the UI shows nothing.
    */
   presence: boolean;
+  /**
+   * The MCP server for external agents (ADR-0079): a Streamable HTTP server on 127.0.0.1 (port 2309
+   * by default) through which Claude Code, Codex, opencode and the like list the vaults the user
+   * allowed and read and change their files with the rules of the application. Only the desktop can
+   * open a local port: MCPAPI refuses every call in the browser with mcp-unavailable. It also needs
+   * the `mcp_server` flag of the profile, which turns it off at once (MCPAPI.Status says
+   * mcp-disabled).
+   */
+  mcpServer: boolean;
 }
 
 /** The kinds of host. */
@@ -119,6 +128,7 @@ export const CORE_CAPABILITIES: Readonly<Record<HostKind, Readonly<CoreCapabilit
     embeddedBrowser: true,
     terminal: true,
     presence: true,
+    mcpServer: true,
   },
   web: {
     localFolders: false,
@@ -135,5 +145,6 @@ export const CORE_CAPABILITIES: Readonly<Record<HostKind, Readonly<CoreCapabilit
     embeddedBrowser: false,
     terminal: false,
     presence: true,
+    mcpServer: false,
   },
 };

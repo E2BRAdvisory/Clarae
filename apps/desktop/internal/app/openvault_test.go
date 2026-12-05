@@ -1,8 +1,12 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -101,5 +105,150 @@ func TestOpenVaultConcurrentFailureLeavesNothing(t *testing.T) {
 	}
 	if opens.Load() != before+1 {
 		t.Error("retry did not open again")
+	}
+}
+
+// --- who keeps a vault open (ADR-0079) -------------------------------------------------
+
+func isOpen(a *App, id string) bool { _, err := a.vault(id); return err == nil }
+
+func sortedOwners(a *App, id string) string {
+	o := a.ownersOf(id)
+	sort.Strings(o)
+	return strings.Join(o, ",")
+}
+
+// The window and an agent keep a vault open together: the one that lets go first does not close it
+// under the other, and the vault closes with its last owner, in whichever order they leave.
+func TestVaultClosesWithItsLastOwner(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	ui := NewVaultAPI(a)
+
+	// The window opens it, an agent selects it, the window moves on.
+	root := filepath.Join(t.TempDir(), "one")
+	v, err := ui.OpenVault(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sortedOwners(a, v.ID); got != "ui" {
+		t.Fatalf("owners after the window opened it: %q", got)
+	}
+	if _, err := a.openVaultFor(root, "mcp:s1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sortedOwners(a, v.ID); got != "mcp:s1,ui" {
+		t.Fatalf("owners = %q", got)
+	}
+	if err := ui.CloseVault(v.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !isOpen(a, v.ID) || sortedOwners(a, v.ID) != "mcp:s1" {
+		t.Fatal("the window closed a vault an agent still uses")
+	}
+	if len(ui.ListOpen()) < 2 {
+		t.Fatal("ListOpen forgot the vault an agent holds")
+	}
+	if closed, err := a.releaseVault(v.ID, "mcp:s1"); err != nil || !closed {
+		t.Fatalf("the last owner let go: closed=%v err=%v", closed, err)
+	}
+	if isOpen(a, v.ID) {
+		t.Fatal("the vault stayed open without owners")
+	}
+
+	// The agent first, the window second.
+	root2 := filepath.Join(t.TempDir(), "two")
+	v2, err := a.openVaultFor(root2, "mcp:s2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ui.OpenVault(root2); err != nil {
+		t.Fatal(err)
+	}
+	if closed, _ := a.releaseVault(v2.ID, "mcp:s2"); closed {
+		t.Fatal("the agent closed a vault the window uses")
+	}
+	if err := ui.CloseVault(v2.ID); err != nil || isOpen(a, v2.ID) {
+		t.Fatalf("the window did not close the vault it alone held: %v", err)
+	}
+	if err := ui.CloseVault(v2.ID); !errors.Is(err, ErrVaultNotOpen) {
+		t.Fatalf("closing a closed vault = %v", err)
+	}
+
+	// Two agents.
+	root3 := filepath.Join(t.TempDir(), "three")
+	v3, _ := a.openVaultFor(root3, "mcp:a")
+	_, _ = a.openVaultFor(root3, "mcp:b")
+	_, _ = a.openVaultFor(root3, "mcp:b") // twice by the same owner is once
+	if got := sortedOwners(a, v3.ID); got != "mcp:a,mcp:b" {
+		t.Fatalf("owners = %q", got)
+	}
+	_, _ = a.releaseVault(v3.ID, "mcp:a")
+	if !isOpen(a, v3.ID) {
+		t.Fatal("one of two agents closed the vault")
+	}
+	_, _ = a.releaseVault(v3.ID, "mcp:b")
+	if isOpen(a, v3.ID) {
+		t.Fatal("the vault stayed open")
+	}
+}
+
+// A vault opened with no owner (by code that does not name one) still closes when the window closes it,
+// as it always did.
+func TestCloseVaultWithoutOwners(t *testing.T) {
+	a, info, _ := newTestApp(t)
+	if err := NewVaultAPI(a).CloseVault(info.ID); err != nil || isOpen(a, info.ID) {
+		t.Fatalf("CloseVault of a vault with no owners: %v", err)
+	}
+}
+
+// A close that is not the choice of an owner (a share removed, the quit) closes the vault whatever the
+// owners say, and forgets them: a later release or retain does nothing, and a new open starts afresh.
+func TestForcedCloseForgetsTheOwners(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	root := filepath.Join(t.TempDir(), "forced")
+	v, _ := a.openVaultFor(root, "mcp:s")
+	if _, err := NewVaultAPI(a).OpenVault(root); err != nil {
+		t.Fatal(err)
+	}
+	if a.closeVaultsAndViews(v.ID) != 1 || isOpen(a, v.ID) {
+		t.Fatal("the forced close did not close")
+	}
+	if len(a.ownersOf(v.ID)) != 0 {
+		t.Fatalf("owners survived the close: %v", a.ownersOf(v.ID))
+	}
+	if a.retainVault(v.ID, "mcp:s") {
+		t.Fatal("retained a vault that is not open")
+	}
+	if _, err := a.releaseVault(v.ID, "mcp:s"); !errors.Is(err, ErrVaultNotOpen) {
+		t.Fatalf("release of a closed vault = %v", err)
+	}
+	if _, err := a.openVaultFor(root, "mcp:t"); err != nil || sortedOwners(a, v.ID) != "mcp:t" {
+		t.Fatalf("reopened with owners %q (%v)", sortedOwners(a, v.ID), err)
+	}
+}
+
+// Owners come and go from many goroutines (sessions ending, the window switching): under -race, and
+// the vault is open exactly while somebody holds it.
+func TestVaultOwnersConcurrently(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	root := filepath.Join(t.TempDir(), "busy")
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			owner := "mcp:" + strconv.Itoa(i)
+			for range 20 {
+				if _, err := a.openVaultFor(root, owner); err != nil {
+					t.Error(err)
+					return
+				}
+				_, _ = a.releaseVault(vaultID(root), owner)
+			}
+		}()
+	}
+	wg.Wait()
+	if isOpen(a, vaultID(root)) || len(a.ownersOf(vaultID(root))) != 0 {
+		t.Fatal("the vault is open with nobody holding it")
 	}
 }

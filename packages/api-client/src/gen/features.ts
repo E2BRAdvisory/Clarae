@@ -27,6 +27,12 @@ export const Feature = {
   // Off, the client opens no presence connection and the cloud refuses it. Presence is not saved or
   // audited.
   Presence: 'presence',
+  // MCP server for external agents (ADR-0079): lets the user turn on, in the settings of the desktop
+  // client, a local server on 127.0.0.1 through which AI agents (Claude Code, Codex, opencode and
+  // the like) read and change the vaults the user allows. Off, the settings page shows the function
+  // as managed and the client never opens the port. The server is also off until the user turns it
+  // on. Desktop client only: the browser workbench cannot open a local port.
+  McpServer: 'mcp_server',
   // Excalidraw drawings: creating, opening and embedding .excalidraw files. Off also disables every
   // drawing_* flag.
   Drawings: 'drawings',
@@ -95,6 +101,7 @@ export const FEATURES: readonly Feature[] = [
   Feature.Collab,
   Feature.WebWorkbench,
   Feature.Presence,
+  Feature.McpServer,
   Feature.Drawings,
   Feature.Canvas,
   Feature.Presentations,
@@ -121,6 +128,7 @@ export const FEATURE_DEFAULTS: Readonly<Record<Feature, boolean>> = {
   [Feature.Collab]: false,
   [Feature.WebWorkbench]: true,
   [Feature.Presence]: true,
+  [Feature.McpServer]: true,
   [Feature.Drawings]: true,
   [Feature.Canvas]: true,
   [Feature.Presentations]: true,

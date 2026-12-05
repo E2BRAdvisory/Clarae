@@ -36,6 +36,7 @@ const (
 	CapEmbeddedBrowser     Capability = "embeddedBrowser"
 	CapTerminal            Capability = "terminal"
 	CapPresence            Capability = "presence"
+	CapMCPServer           Capability = "mcpServer"
 )
 
 // Capabilities is what SettingsAPI.Capabilities returns: one bool per capability, the json tag
@@ -55,6 +56,7 @@ type Capabilities struct {
 	EmbeddedBrowser     bool `json:"embeddedBrowser"`
 	Terminal            bool `json:"terminal"`
 	Presence            bool `json:"presence"`
+	MCPServer           bool `json:"mcpServer"`
 }
 
 // CapabilitySpec declares a capability: whether each host offers it, and what it gates (the doc
@@ -133,6 +135,12 @@ var capabilitySpecs = []CapabilitySpec{
 			"and their cursors. The Go core keeps a WebSocket to the cloud (the platform's own in the browser) while a " +
 			"file of a shared vault is watched (PresenceAPI.Watch); a private vault never takes part. It also needs the " +
 			"`presence` flag of the profile, which turns it off at once: Watch answers `disabled` and the UI shows nothing."},
+	{CapMCPServer, true, false, nil,
+		"The MCP server for external agents (ADR-0079): a Streamable HTTP server on 127.0.0.1 (port 2309 by default) through which " +
+			"Claude Code, Codex, opencode and the like list the vaults the user allowed and read and change their files with the " +
+			"rules of the application. Only the desktop can open a local port: MCPAPI refuses every call in the browser with " +
+			"mcp-unavailable. It also needs the `mcp_server` flag of the profile, which turns it off at once (MCPAPI.Status says " +
+			"mcp-disabled)."},
 }
 
 // CapabilitySpecs returns the declared capabilities, in order (for the generator and the tests).

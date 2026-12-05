@@ -194,6 +194,30 @@ func ReadVaultName(ctx context.Context, root string) string {
 	return name
 }
 
+// ReadLink returns the kind ("private" or "shared") and the cloud vault id of the link a folder
+// records in its sync.db, open or not; both are empty when the folder is not linked or the file cannot
+// be read. The MCP server tells the kind and the lock of the vaults it lists with it (ADR-0079).
+func ReadLink(ctx context.Context, root string) (kind, cloudVaultID string) {
+	path, err := syncDBPath(root)
+	if err != nil {
+		return "", ""
+	}
+	if exists, err := store.Exists(path); err != nil || !exists {
+		return "", ""
+	}
+	db, closeDB, err := openSyncDB(ctx, root)
+	if err != nil {
+		return "", ""
+	}
+	defer closeDB()
+	cloud, _ := db.Meta(ctx, MetaCloudVault)
+	if cloud == "" {
+		return "", ""
+	}
+	kind, _ = db.Meta(ctx, MetaKind)
+	return kind, cloud
+}
+
 // MountOfVault returns the mount link of an open vault.
 func (m *Manager) MountOfVault(ctx context.Context, localID string) (MountMeta, bool) {
 	mv, err := m.get(localID)

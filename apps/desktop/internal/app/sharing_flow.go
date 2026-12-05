@@ -112,5 +112,6 @@ func (a *App) applyConfig() {
 	a.sync.SetConfigDirV2(configDirV2Enabled(cur))
 	a.applyLockTimeout()
 	a.applyWebViewFlag(cur.Config)
+	a.applyMCP()        // features.mcp_server
 	a.refreshPresence() // features.presence, also while a connection is open
 }

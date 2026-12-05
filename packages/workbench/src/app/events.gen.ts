@@ -50,6 +50,12 @@ export const Events = {
   aiDone: 'ai:done',
   /** A clarae://open link handled by the operating system asks to open a vault (and a file). */
   appOpenRequest: 'app:open-request',
+  /** The MCP server for external agents started, stopped, failed to open its port or changed its number of sessions (desktop only). */
+  mcpStatus: 'mcp:status',
+  /** A file or folder of an open vault was renamed or moved by the core on its own (an agent through the MCP server), not by the UI: `from` and `to` may be folders (every path below them moved too). Tabs, bookmarks and icons follow it. */
+  vaultPathsRenamed: 'vault:paths-renamed',
+  /** A file or folder of an open vault was moved to the trash by the core on its own (an agent through the MCP server), not by the UI: `path` may be a folder (everything below it went too). */
+  vaultPathRemoved: 'vault:path-removed',
   /** Desktop: the window is closing; write the pending edits, then call the runtime Quit again. */
   appBeforeClose: 'app:before-close',
   /** Desktop: what a view of an application shows changed (address, title, loading, history). */
@@ -121,6 +127,9 @@ export interface EventPayloads {
   'ai:chunk': AIChunkPayload;
   'ai:done': AIDonePayload;
   'app:open-request': OpenRequestPayload;
+  'mcp:status': MCPStatus;
+  'vault:paths-renamed': PathsRenamedPayload;
+  'vault:path-removed': PathRemovedPayload;
   'app:before-close': undefined;
   'webview:state': WebviewStatePayload;
   'webview:blocked': WebviewBlockedPayload;
@@ -261,6 +270,15 @@ export interface IndexProgressPayload {
   finished: boolean;
 }
 
+/** Go app.MCPStatus. */
+export interface MCPStatus {
+  running: boolean;
+  port: number;
+  url: string;
+  error: string;
+  sessions: number;
+}
+
 /** Go app.MountsChangedPayload. */
 export interface MountsChangedPayload {
   changed: number;
@@ -270,6 +288,19 @@ export interface MountsChangedPayload {
 export interface OpenRequestPayload {
   vault: string;
   file: string;
+}
+
+/** Go app.PathRemovedPayload. */
+export interface PathRemovedPayload {
+  vaultId: string;
+  path: string;
+}
+
+/** Go app.PathsRenamedPayload. */
+export interface PathsRenamedPayload {
+  vaultId: string;
+  from: string;
+  to: string;
 }
 
 /** Go presence.Cleared. */

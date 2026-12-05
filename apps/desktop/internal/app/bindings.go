@@ -156,15 +156,14 @@ func (v *VaultAPI) OpenVault(path string) (VaultInfo, error) {
 	if path == "" {
 		return VaultInfo{}, errors.New("path is required")
 	}
-	return v.app.openVault(path)
+	return v.app.openVaultFor(path, ownerUI)
 }
 
 // CloseVault closes an open vault.
 func (v *VaultAPI) CloseVault(vaultID string) error {
-	if v.app.closeVaultsAndViews(vaultID) == 0 {
-		return ErrVaultNotOpen
-	}
-	return nil
+	// The window lets go of the vault; one an agent still uses (ADR-0079) stays open until it lets go too.
+	_, err := v.app.releaseVault(vaultID, ownerUI)
+	return err
 }
 
 // ListTree returns every file and folder of the vault (flat, sorted).
@@ -348,11 +347,13 @@ type AppSettings struct {
 	// VaultLockMinutes locks an unlocked private vault after this much idle
 	// time (0 = never); nil follows the administrator's default (§3.8.2).
 	VaultLockMinutes *int `json:"vaultLockMinutes,omitempty"`
+	// MCP is the MCP server for external agents (ADR-0079); Get always fills it in, Set validates it.
+	MCP *MCPSettings `json:"mcp,omitempty"`
 }
 
 // Get returns the saved preferences (defaults when unset).
 func (s *SettingsAPI) Get() (AppSettings, error) {
-	out := AppSettings{Theme: "system", TrashMode: "system"}
+	out := AppSettings{Theme: "system", TrashMode: "system", MCP: defaultMCP()}
 	if s.app.appDB == nil {
 		return out, nil
 	}
@@ -362,6 +363,15 @@ func (s *SettingsAPI) Get() (AppSettings, error) {
 		return out, nil //nolint:nilerr // missing row means defaults
 	}
 	_ = json.Unmarshal([]byte(raw), &out)
+	if out.MCP == nil { // "mcp": null
+		out.MCP = defaultMCP()
+	}
+	if out.MCP.Port == 0 {
+		out.MCP.Port = DefaultMCPPort
+	}
+	if out.MCP.Vaults == nil {
+		out.MCP.Vaults = []string{}
+	}
 	return out, nil
 }
 
@@ -380,6 +390,19 @@ func (s *SettingsAPI) Set(settings AppSettings) error {
 	if m := settings.VaultLockMinutes; m != nil && (*m < 0 || *m > maxVaultLockMinutes) {
 		return fmt.Errorf("vault lock must be between 0 and %d minutes", maxVaultLockMinutes)
 	}
+	if settings.MCP == nil {
+		// A caller that does not know the MCP settings must not wipe them.
+		if cur, err := s.Get(); err == nil {
+			settings.MCP = cur.MCP
+		}
+	}
+	if settings.MCP != nil {
+		m, err := normalizeMCP(*settings.MCP)
+		if err != nil {
+			return err
+		}
+		settings.MCP = &m
+	}
 	raw, err := json.Marshal(settings)
 	if err != nil {
 		return err
@@ -388,6 +411,7 @@ func (s *SettingsAPI) Set(settings AppSettings) error {
 		return err
 	}
 	s.app.applyLockTimeout()
+	s.app.applyMCP()
 	return nil
 }
 

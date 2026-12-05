@@ -129,6 +129,9 @@ export interface CoreClient {
     Suggest(arg1: string, arg2: string, arg3: string, arg4: string, arg5: number): Promise<Data<Array<links.Suggestion>>>;
     UnlinkedMentions(arg1: string, arg2: string): Promise<Data<Array<links.Mention>>>;
   };
+  readonly MCPAPI: {
+    Status(): Promise<Data<app.MCPStatus>>;
+  };
   readonly OfficeAPI: {
     Blank(arg1: string): Promise<Data<officeapi.BlankDocument>>;
     Kinds(): Promise<Array<string>>;
@@ -325,6 +328,7 @@ export const BINDINGS = {
   HistoryAPI: ['GetSettings', 'List', 'ListDeleted', 'Read', 'Restore', 'SetSettings'],
   ImporterAPI: ['Cancel', 'DefaultFolder', 'Detect', 'ListSources', 'PickFile', 'Preview', 'Report', 'Run'],
   LinksAPI: ['ApplyRename', 'Backlinks', 'Outgoing', 'PlanRename', 'Resolve', 'Suggest', 'UnlinkedMentions'],
+  MCPAPI: ['Status'],
   OfficeAPI: ['Blank', 'Kinds'],
   PptxAPI: ['ClosePptx', 'OpenPptx', 'ReadMedia', 'SavePptx'],
   PresenceAPI: ['Move', 'Unwatch', 'Watch'],
@@ -482,6 +486,11 @@ export function coreClient(core: CoreCaller, timeoutMs = 0): CoreClient {
         Resolve: (arg1: string, arg2: string, arg3: string) => call('LinksAPI', 'Resolve', [arg1, arg2, arg3]),
         Suggest: (arg1: string, arg2: string, arg3: string, arg4: string, arg5: number) => call('LinksAPI', 'Suggest', [arg1, arg2, arg3, arg4, arg5]),
         UnlinkedMentions: (arg1: string, arg2: string) => call('LinksAPI', 'UnlinkedMentions', [arg1, arg2]),
+      };
+    },
+    get MCPAPI(): CoreClient['MCPAPI'] {
+      return {
+        Status: () => call('MCPAPI', 'Status', []),
       };
     },
     get OfficeAPI(): CoreClient['OfficeAPI'] {

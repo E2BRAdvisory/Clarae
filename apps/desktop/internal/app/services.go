@@ -29,5 +29,6 @@ func (a *App) Services() []any {
 		NewWebViewAPI(a),
 		NewTerminalAPI(a),
 		NewPresenceAPI(a),
+		NewMCPAPI(a),
 	}
 }

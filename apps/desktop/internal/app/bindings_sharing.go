@@ -110,7 +110,7 @@ func (s *SharingAPI) OpenMount(shareID string) (VaultInfo, error) {
 	if err != nil {
 		return VaultInfo{}, bindingError(err)
 	}
-	return s.app.openVault(dir)
+	return s.app.openVaultFor(dir, ownerUI)
 }
 
 // RemoveMount ends a mount: the folder is deleted, or, with keepCopy, kept as an ordinary
