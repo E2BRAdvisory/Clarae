@@ -299,6 +299,7 @@
     "mcpNoteOpencode": "Le versioni recenti di opencode possono annidare i server sotto \"mcp\" → \"servers\": se la voce non viene letta, controlla la documentazione di opencode.",
     "mcpNotePi": "pi richiede l'estensione adattatore MCP. Le versioni recenti (0.99 e successive) leggono nativamente i file MCP.",
     "mcpNotePiFile": "Oppure .mcp.json nella cartella del progetto.",
+    "mcpNoteClaudeDesktop": "Claude Desktop avvia da questo file solo server con un comando: una voce con \"url\" viene ignorata. mcp-remote (Node.js) inoltra il server locale su stdio. Su Windows il file è %APPDATA%\\Claude\\claude_desktop_config.json. Dopo la modifica esci da Claude e riaprilo.",
     "mcpNoteGeneric": "Per i client che non raggiungono un server HTTP: mcp-remote lo inoltra su stdio.",
     "daily": {
       "templates": "Template",

@@ -10,11 +10,12 @@ export function mcpUrl(port: number): string {
 /** The address the section shows before the server runs (the default port). */
 export const DEFAULT_MCP_URL = mcpUrl(2309);
 
-export type AgentId = 'claude-code' | 'codex' | 'opencode' | 'pi' | 'generic';
+export type AgentId = 'claude-code' | 'claude-desktop' | 'codex' | 'opencode' | 'pi' | 'generic';
 
 /** The agents, in the order the section lists them. */
 export const AGENTS: readonly { id: AgentId; name: string }[] = [
   { id: 'claude-code', name: 'Claude Code' },
+  { id: 'claude-desktop', name: 'Claude Desktop' },
   { id: 'codex', name: 'Codex' },
   { id: 'opencode', name: 'opencode' },
   { id: 'pi', name: 'pi' },
@@ -60,6 +61,17 @@ export function agentSnippets(url: string = DEFAULT_MCP_URL): AgentSnippet[] {
       file: '.mcp.json',
       language: 'json',
       code: json({ mcpServers: { clarae: { type: 'http', url: u } } }),
+    },
+    {
+      // Claude Desktop starts only stdio servers from its file (an entry with a url is ignored), and its
+      // connectors reach servers from the cloud, never the loopback: mcp-remote relays the local server.
+      id: 'claude-desktop-file',
+      agent: 'claude-desktop',
+      title: 'claude_desktop_config.json',
+      file: '~/Library/Application Support/Claude/claude_desktop_config.json',
+      language: 'json',
+      code: json({ mcpServers: { clarae: { command: 'npx', args: ['-y', 'mcp-remote', u] } } }),
+      noteKey: 'mcpNoteClaudeDesktop',
     },
     {
       id: 'codex-cli',

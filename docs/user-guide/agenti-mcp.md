@@ -95,6 +95,23 @@ Oppure un file `.mcp.json` nella cartella del progetto:
 }
 ```
 
+**Claude Desktop**
+
+Claude Desktop avvia dal suo file di configurazione solo server con un comando: una voce con `type` e `url` viene ignorata, con l'avviso «Impossibile caricare alcuni server MCP». I connettori delle impostazioni di Claude raggiungono i server dal cloud, quindi non vedono `127.0.0.1`. Serve il ponte `mcp-remote` (richiede Node.js). Il file è `~/Library/Application Support/Claude/claude_desktop_config.json` su macOS e `%APPDATA%\Claude\claude_desktop_config.json` su Windows:
+
+```json
+{
+  "mcpServers": {
+    "clarae": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://127.0.0.1:2309/mcp"]
+    }
+  }
+}
+```
+
+Dopo la modifica uscite da Claude e riapritelo.
+
 **Codex**
 
 ```bash

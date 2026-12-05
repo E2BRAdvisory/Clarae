@@ -26,6 +26,9 @@ describe('agentSnippets', () => {
     expect(JSON.parse(s.get('claude-code-file')!.code)).toEqual({
       mcpServers: { clarae: { type: 'http', url } },
     });
+    expect(JSON.parse(s.get('claude-desktop-file')!.code)).toEqual({
+      mcpServers: { clarae: { command: 'npx', args: ['-y', 'mcp-remote', url] } },
+    });
     expect(s.get('codex-cli')!.code).toBe(`codex mcp add clarae --url ${url}`);
     expect(s.get('codex-file')!.code).toBe(`[mcp_servers.clarae]\nurl = "${url}"`);
     expect(JSON.parse(s.get('opencode-file')!.code)).toEqual({
