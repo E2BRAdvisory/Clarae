@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DOMParser as PMDOMParser } from '@milkdown/kit/prose/model';
 import { initI18n } from '../i18n';
-import { sessionSerializer, transformPastedHtml } from './clipboard';
+import { sessionSerializer, transformPastedHtml, withoutReview } from './clipboard';
 import { docJSON, parseDoc } from './editing';
 import { schema } from './schema';
 
@@ -110,5 +110,47 @@ describe('pasted links', () => {
       'https://example.org/a',
     );
     expect(links('<p><a href="mailto:a@b.co">t</a></p>')).toContain('mailto:a@b.co');
+  });
+});
+
+describe('withoutReview', () => {
+  it('takes the comments and the revisions of the source out of a pasted slice', async () => {
+    const { Fragment, Slice } = await import('@milkdown/kit/prose/model');
+    const { schema } = await import('./schema');
+    const marks = [
+      schema.mark('insertion', { author: 'Bob', date: 'd' }),
+      schema.mark('comment', { id: '7' }),
+      schema.mark('bold'),
+    ];
+    const para = schema.node('paragraph', { formatChange: { id: '1', author: 'Bob' } }, [
+      schema.text('hi', marks),
+      schema.nodes.comment_anchor!.create({ id: '8' }),
+      schema.nodes.image!.create({ rId: 'r' }, null, [schema.mark('deletion', { author: 'Bob' })]),
+    ]);
+    const out = withoutReview(new Slice(Fragment.from(para), 0, 0));
+    const p = out.content.child(0);
+    expect(p.attrs.formatChange).toBeNull();
+    expect(p.childCount).toBe(2);
+    expect(p.child(0).marks.map((m) => m.type.name)).toEqual(['bold']);
+    expect(p.child(1).marks).toHaveLength(0);
+  });
+});
+
+describe('a pasted slice and the sections of its document (ADR-0083)', () => {
+  it('does not carry the id of the section a paragraph ended: the paragraph does not end one here', () => {
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', { sect: 's1' }, [schema.text('end of a section')]),
+    ]);
+    const slice = doc.slice(0, doc.content.size);
+    const clean = withoutReview(slice);
+    expect(clean.content.firstChild!.attrs.sect).toBeNull();
+    expect(clean.content.firstChild!.textContent).toBe('end of a section');
+    // the id travels in the copy (data-pm), so the paste has to drop it
+    const html = (() => {
+      const host = document.createElement('div');
+      host.append(sessionSerializer('t').serializeFragment(doc.content));
+      return host.innerHTML;
+    })();
+    expect(html).toContain('s1');
   });
 });

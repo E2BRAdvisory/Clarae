@@ -7,7 +7,7 @@ import { gapCursor } from '@milkdown/kit/prose/gapcursor';
 import { history, redo, redoDepth, undo, undoDepth } from '@milkdown/kit/prose/history';
 import { inputRules, wrappingInputRule } from '@milkdown/kit/prose/inputrules';
 import { keymap } from '@milkdown/kit/prose/keymap';
-import type { Mark, MarkType, Node as PMNode } from '@milkdown/kit/prose/model';
+import type { Node as PMNode } from '@milkdown/kit/prose/model';
 import {
   liftListItem,
   sinkListItem,
@@ -22,9 +22,15 @@ import {
   type Transaction,
 } from '@milkdown/kit/prose/state';
 import { goToNextCell, tableEditing } from '@milkdown/kit/prose/tables';
+import { AddMarkStep } from '@milkdown/kit/prose/transform';
+import { findPlugin } from './find';
+import { sectGuard } from './layout/sectGuard';
+import { bumpFontSize, toggleSub, toggleSup } from './format';
 import { schema, type Align, type Indent } from './schema';
 
 export { normalizeUrl } from './url';
+export { activeMarks, markOf, setMark } from './marksState';
+import { markOf, setMark } from './marksState';
 
 const { nodes, marks } = schema;
 
@@ -33,22 +39,6 @@ export const INDENT_STEP = 720;
 
 // ---- reading the state (toolbar) ----
 
-/** The marks the next typed character would get, or those of the first text of the selection. */
-export function activeMarks(state: EditorState): readonly Mark[] {
-  const { empty, $from, from, to } = state.selection;
-  if (empty) return state.storedMarks ?? $from.marks();
-  let found: readonly Mark[] | null = null;
-  state.doc.nodesBetween(from, to, (node) => {
-    if (found) return false;
-    if (node.isText) found = node.marks;
-    return true;
-  });
-  return found ?? [];
-}
-
-export const markOf = (state: EditorState, type: MarkType): Mark | undefined =>
-  activeMarks(state).find((m) => m.type === type);
-
 /** The first text block of the selection (the one the style gallery and the alignment describe). */
 export function currentBlock(state: EditorState): PMNode | null {
   const { $from } = state.selection;
@@ -56,7 +46,18 @@ export function currentBlock(state: EditorState): PMNode | null {
     const n = $from.node(d);
     if (n.isTextblock) return n;
   }
-  return null;
+  // a selection that starts outside a text block (select all, a cell selection, a picture) describes
+  // the first text block it covers
+  let found: PMNode | null = null;
+  state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
+    if (found) return false;
+    if (node.isTextblock) {
+      found = node;
+      return false;
+    }
+    return true;
+  });
+  return found;
 }
 
 /** The innermost list around the selection, with its depth in the document. */
@@ -85,6 +86,12 @@ export interface ToolbarState {
   color: string;
   /** Points, 0 when the text has no explicit size. */
   fontSize: number;
+  /** The font of the text, '' when it has none of its own. */
+  fontFamily: string;
+  sup: boolean;
+  sub: boolean;
+  /** A name of ST_HighlightColor, '' when none. */
+  highlight: string;
   align: Align;
   /** The style id of the block, '' when it names none. */
   style: string;
@@ -102,6 +109,8 @@ export function toolbarState(state: EditorState): ToolbarState {
   const color: unknown = markOf(state, marks.color!)?.attrs.value;
   const size = Number(markOf(state, marks.fontSize!)?.attrs.value);
   const link: unknown = markOf(state, marks.link!)?.attrs.href;
+  const family: unknown = markOf(state, marks.fontFamily!)?.attrs.value;
+  const highlight: unknown = markOf(state, marks.highlight!)?.attrs.value;
   const blockStyle: unknown = block?.attrs.style;
   return {
     bold: markOf(state, marks.bold!) !== undefined,
@@ -110,6 +119,10 @@ export function toolbarState(state: EditorState): ToolbarState {
     strike: markOf(state, marks.strike!) !== undefined,
     color: typeof color === 'string' ? color : '',
     fontSize: Number.isFinite(size) ? size : 0,
+    fontFamily: typeof family === 'string' ? family : '',
+    sup: markOf(state, marks.sup!) !== undefined,
+    sub: markOf(state, marks.sub!) !== undefined,
+    highlight: typeof highlight === 'string' ? highlight : '',
     align: (block?.attrs.align as Align | null) ?? 'left',
     style: typeof blockStyle === 'string' ? blockStyle : '',
     headingLevel: block && block.type === nodes.heading ? Number(block.attrs.level) : 0,
@@ -122,27 +135,6 @@ export function toolbarState(state: EditorState): ToolbarState {
 }
 
 // ---- marks ----
-
-/** Sets a mark with attributes over the selection (or for the next typing); null removes it. */
-export const setMark =
-  (type: MarkType, attrs: Record<string, unknown> | null): Command =>
-  (state, dispatch) => {
-    if (dispatch) {
-      const tr = state.tr;
-      const { empty, ranges, $from } = state.selection;
-      if (empty) {
-        const kept = type.removeFromSet(state.storedMarks ?? $from.marks());
-        tr.setStoredMarks(attrs ? type.create(attrs).addToSet(kept) : kept);
-      } else {
-        for (const r of ranges) {
-          tr.removeMark(r.$from.pos, r.$to.pos, type);
-          if (attrs) tr.addMark(r.$from.pos, r.$to.pos, type.create(attrs));
-        }
-      }
-      dispatch(tr.scrollIntoView());
-    }
-    return true;
-  };
 
 export const toggleBold = toggleMark(marks.bold!);
 export const toggleItalic = toggleMark(marks.italic!);
@@ -232,6 +224,7 @@ export const setParagraphStyle =
         style: isDefault ? null : id,
         align: a.align,
         indent: a.indent,
+        sect: a.sect,
         opaque: a.opaque,
       };
       if (headingLevel > 0) tr.setNodeMarkup(pos, nodes.heading, { ...base, level: headingLevel });
@@ -430,6 +423,58 @@ function listLevels(): Plugin {
   });
 }
 
+// ---- marks that pictures and opaque atoms must not take ----
+
+/**
+ * Pictures and the atoms the editor does not model accept every mark (the engine writes revisions, comments and run
+ * properties on them, schema.md), but the user's formatting must not reach them: bold on a selection that holds a
+ * picture would put a mark on it the file has no use for. After a mark is added over a range, the formatting marks
+ * are taken off the atoms in it again.
+ */
+const FORMATTING = new Set([
+  'bold',
+  'italic',
+  'strike',
+  'underline',
+  'sup',
+  'sub',
+  'color',
+  'highlight',
+  'fontSize',
+  'fontFamily',
+  'lang',
+]);
+
+function atomMarks(): Plugin {
+  return new Plugin({
+    appendTransaction(trs, _old, state) {
+      let tr: Transaction | null = null;
+      for (const t of trs) {
+        for (const step of t.steps) {
+          if (!(step instanceof AddMarkStep) || !FORMATTING.has(step.mark.type.name)) continue;
+          // the step's range is in the document it was applied to: map it to the final one
+          const from = t.mapping.slice(t.steps.indexOf(step) + 1).map(step.from, 1);
+          const to = t.mapping.slice(t.steps.indexOf(step) + 1).map(step.to, -1);
+          state.doc.nodesBetween(
+            Math.max(0, from),
+            Math.min(to, state.doc.content.size),
+            (n, pos) => {
+              if (
+                (n.type === nodes.image || n.type === nodes.opaque_inline) &&
+                n.marks.some((m) => m.type === step.mark.type)
+              ) {
+                tr ??= state.tr;
+                tr.removeMark(pos, pos + n.nodeSize, step.mark.type);
+              }
+            },
+          );
+        }
+      }
+      return tr;
+    },
+  });
+}
+
 // ---- the state ----
 
 const bulletRule = wrappingInputRule(/^\s*([-+*])\s$/, nodes.bullet_list!, bulletAttrs(0));
@@ -451,6 +496,13 @@ export function editorKeymap(): Plugin {
     'Mod-u': toggleUnderline,
     'Mod-Shift-x': toggleStrike,
     'Mod-Enter': insertPageBreak,
+    // Word's keys: Ctrl+Shift+> and < change the size by a step, Ctrl+= is subscript, Ctrl+Shift+= superscript
+    'Mod-Shift->': bumpFontSize(1),
+    'Mod-Shift-.': bumpFontSize(1),
+    'Mod-Shift-<': bumpFontSize(-1),
+    'Mod-Shift-,': bumpFontSize(-1),
+    'Mod-=': toggleSub,
+    'Mod-Shift-+': toggleSup,
     'Shift-Enter': insertHardBreak,
     Enter: splitListItem(nodes.list_item!),
     Tab: chainCommands(
@@ -464,10 +516,11 @@ export function editorKeymap(): Plugin {
   });
 }
 
-export function createState(doc: PMNode): EditorState {
+export function createState(doc: PMNode, extra: readonly Plugin[] = []): EditorState {
   return EditorState.create({
     doc,
     plugins: [
+      ...extra,
       history(),
       inputRules({ rules: [bulletRule, orderedRule] }),
       editorKeymap(),
@@ -476,6 +529,9 @@ export function createState(doc: PMNode): EditorState {
       gapCursor(),
       dropCursor(),
       listLevels(),
+      atomMarks(),
+      findPlugin(),
+      sectGuard(),
     ],
   });
 }

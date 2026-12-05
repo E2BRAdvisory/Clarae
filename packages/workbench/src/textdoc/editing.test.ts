@@ -407,6 +407,25 @@ describe('schema', () => {
 });
 
 describe('commands', () => {
+  it('does not put the formatting of the user on a picture, but keeps the marks the engine wrote', () => {
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [
+        schema.text('ab'),
+        schema.nodes.image!.create({ rId: 'rId1', width: 10, height: 10 }, null, [
+          schema.mark('comment', { id: 'c1' }),
+        ]),
+      ]),
+    ]);
+    let s = createState(doc);
+    s = s.apply(s.tr.setSelection(TextSelection.create(s.doc, 1, 4)));
+    toggleBold(s, (tr) => (s = s.apply(tr)));
+    const para = s.doc.child(0);
+    expect(para.child(0).marks.map((m) => m.type.name)).toEqual(['bold']);
+    const image = para.child(para.childCount - 1);
+    expect(image.type.name).toBe('image');
+    expect(image.marks.map((m) => m.type.name)).toEqual(['comment']);
+  });
+
   it('toggles bold over a selection and reports it to the toolbar', () => {
     let s = select(para('hello world'), 1, 6);
     expect(toolbarState(s).bold).toBe(false);

@@ -4,7 +4,7 @@
 // (or from anywhere that merely looks like our HTML) they would point at someone else's XML or
 // pictures. So the copy is stamped with the session, and a paste from any other session is
 // stripped of everything the session owns.
-import { DOMSerializer } from '@milkdown/kit/prose/model';
+import { DOMSerializer, Fragment, Slice, type Node as PMNode } from '@milkdown/kit/prose/model';
 import { schema } from './schema';
 
 const STAMP = 'data-td-session';
@@ -66,4 +66,31 @@ export function transformPastedHtml(html: string, token: string): string {
   for (const el of Array.from(doc.body.querySelectorAll('[' + STAMP + ']')))
     el.removeAttribute(STAMP);
   return doc.body.innerHTML;
+}
+
+/** The marks and attributes that tie a run to one comment or one revision of one document. */
+const REVIEW_MARKS = new Set(['comment', 'insertion', 'deletion', 'formatChange']);
+
+/**
+ * A pasted or dropped slice without the review state of the document it came from: comment marks and anchors
+ * (the same id would widen another range of a comment or hook onto an unrelated one) and revision marks, which
+ * name an author, a date and an id of that document. With "Track changes" on, the paste gets its own insertion. A
+ * paragraph that ended a section there does not end one here (`sect` is the id of a section of that document).
+ */
+export function withoutReview(slice: Slice): Slice {
+  const clean = (f: Fragment): Fragment => {
+    const out: PMNode[] = [];
+    f.forEach((n) => {
+      if (n.type === schema.nodes.comment_anchor) return;
+      let attrs = n.attrs;
+      if (n.type === schema.nodes.paragraph || n.type === schema.nodes.heading)
+        attrs = { ...attrs, formatChange: null, sect: null };
+      else if (n.type === schema.nodes.table_row) attrs = { ...attrs, revision: null };
+      const marks = n.marks.filter((m) => !REVIEW_MARKS.has(m.type.name));
+      const copy = n.isText ? n.mark(marks) : n.type.create(attrs, clean(n.content), marks);
+      out.push(copy);
+    });
+    return Fragment.fromArray(out);
+  };
+  return new Slice(clean(slice.content), slice.openStart, slice.openEnd);
 }

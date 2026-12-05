@@ -7,17 +7,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Node as PMNode } from '@milkdown/kit/prose/model';
 import { api, type OfficeModel } from '../app/api';
+import { invalidateVault, uniqueName } from '../app/actions';
 import { downloadVaultFile, openExternally } from '../app/openFile';
 import { useBinaryDocument } from '../editor/useBinaryDocument';
-import { displayPath } from '../embeds/media';
+import { displayPath, splitName } from '../embeds/media';
 import { useCan } from '../platform';
 import { infoOf, useSync } from '../state/sync';
 import { dialog } from '../ui/dialogs';
 import { encodeBase64 } from '../util/base64';
 import { errorMessage } from '../util/errors';
+import { DocumentBanners } from '../office/ui/DocumentBanners';
+import { useAppStore } from '../state/store';
+import { registerTextDoc } from './controller';
 import { DocEditor } from './DocEditor';
 import { parseDoc } from './editing';
-import { DocSession, closeQuietly } from './session';
+import { DocSession, closeQuietly, type DocExtras } from './session';
 
 interface Opened {
   session: DocSession;
@@ -82,12 +86,67 @@ export function TextDocView({ vaultId, path }: { vaultId: string; path: string }
 
   const { markDirty, flush } = doc;
   const onDoc = useCallback(
-    (pm: PMNode) => {
-      if (opened) markDirty(opened.session.serializer(pm));
+    (pm: PMNode, extras: DocExtras) => {
+      if (opened) markDirty(opened.session.serializer(pm, extras));
     },
     [opened, markDirty],
   );
   const onSave = useCallback(() => void flush(), [flush]);
+
+  const engineReadOnly = opened?.res.readOnly ?? false;
+
+  /**
+   * "Save an editable copy" of a file that opened read-only (ADR-0076 §4): the engine returns the file without
+   * what made it read-only and the codes of what the copy loses; after the user agrees, the copy is written next
+   * to the original under a name that is free, and opened in a new tab.
+   */
+  const editableCopy = useCallback(async (): Promise<void> => {
+    const vault = useAppStore.getState().vault;
+    if (!opened || !vault) return;
+    try {
+      const copy = await api.docx.editableCopy(opened.session.token);
+      const lost = copy.lost ?? [];
+      if (lost.length > 0) {
+        const list = lost
+          .map((code) => '• ' + t(`office.textdoc.lost.${code}`, { defaultValue: code }))
+          .join('\n');
+        const ok = await dialog.confirm(
+          t('office.textdoc.copy.title'),
+          t('office.textdoc.copy.lost', { list }),
+          false,
+          t('office.textdoc.copy.confirm'),
+        );
+        if (!ok) return;
+      }
+      const tree = await api.vault.listTree(vault.id);
+      const { stem, ext } = splitName(path);
+      const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      const target = uniqueName(tree, dir, stem + t('office.textdoc.copy.suffix'), ext || '.docx');
+      // created only, no expected hash: the core refuses to overwrite a file
+      await api.vault.writeBinary(vault.id, target, copy.data, '');
+      invalidateVault(vault.id);
+      useAppStore.getState().openNote(target, { newTab: true });
+    } catch (e) {
+      await dialog.error(e);
+    }
+  }, [opened, path, t]);
+
+  // The command "Save an editable copy" (textdoc:editable-copy) while this tab is in front.
+  const copyRef = useRef({ can: false, run: editableCopy });
+  useEffect(() => {
+    copyRef.current = { can: engineReadOnly && !vaultReadOnly, run: editableCopy };
+  });
+  useEffect(
+    () =>
+      registerTextDoc({
+        path,
+        can: (a) => a === 'editable-copy' && copyRef.current.can,
+        run: (a) => {
+          if (a === 'editable-copy') void copyRef.current.run();
+        },
+      }),
+    [path],
+  );
 
   const openSystem = (): void => void (desktop ? openExternally(path) : downloadVaultFile(path));
   const keepBoth = async (): Promise<void> => {
@@ -111,7 +170,6 @@ export function TextDocView({ vaultId, path }: { vaultId: string; path: string }
       </div>
     );
 
-  const engineReadOnly = opened?.res.readOnly ?? false;
   const locked = vaultReadOnly || engineReadOnly;
   const reasons = [
     ...(engineReadOnly
@@ -132,27 +190,34 @@ export function TextDocView({ vaultId, path }: { vaultId: string; path: string }
           {t(`office.save.${doc.save}`)}
         </span>
       </div>
-      {doc.save === 'conflict' && (
-        <div className="banner" role="alert">
-          <span>{t('editor.conflict')}</span>
-          <button onClick={() => void doc.reload()}>{t('editor.reload')}</button>
-          <button onClick={() => void doc.overwrite()}>{t('editor.overwrite')}</button>
-          <button onClick={() => void keepBoth()}>{t('editor.keepBoth')}</button>
-        </div>
-      )}
-      {doc.save === 'error' && doc.error !== '' && (
-        <div className="banner" role="alert">
-          {doc.error}
-        </div>
-      )}
-      {locked && (
-        <div className="banner" role="status" data-testid="textdoc-readonly">
-          <span>{t('office.textdoc.readOnly', { reasons: reasons.join('; ') })}</span>
-          <button onClick={openSystem}>
-            {desktop ? t('openFile.openWithApp') : t('openFile.download')}
-          </button>
-        </div>
-      )}
+      <DocumentBanners
+        path={path}
+        banners={[
+          doc.save === 'conflict' && {
+            kind: 'conflict',
+            text: t('editor.conflict'),
+            onReload: () => void doc.reload(),
+            onOverwrite: () => void doc.overwrite(),
+            onKeepBoth: () => void keepBoth(),
+          },
+          doc.save === 'error' && doc.error !== '' && { kind: 'error', text: doc.error },
+          locked && {
+            kind: 'status',
+            text: t('office.textdoc.readOnly', { reasons: reasons.join('; ') }),
+            testId: 'textdoc-readonly',
+            openOutside: true,
+            ...(engineReadOnly && !vaultReadOnly
+              ? {
+                  actions: (
+                    <button data-testid="textdoc-editable-copy" onClick={() => void editableCopy()}>
+                      {t('office.textdoc.copy.action')}
+                    </button>
+                  ),
+                }
+              : {}),
+          },
+        ]}
+      />
       {openError !== '' && (
         <div className="note-error" role="alert">
           <p>{openError}</p>
