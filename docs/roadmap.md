@@ -1710,6 +1710,19 @@ Limiti noti (documentati in [Agenti AI e MCP](user-guide/agenti-mcp.md)): nessun
 
 Criteri di uscita: `task ci` verde; test Go dei tool su vault temporaneo (trasporto in memoria) e test HTTP del listener (Origin, Host, porta occupata, spegnimento); Claude Code, Codex e opencode collegati con gli snippet della pagina eseguono l'intero giro CRUD sul vault demo, con esplora file e tab aggiornati in tempo reale.
 
+## 13-duotricesimo. M39 — 2.4.1: dipendenze con avvisi di sicurezza e snippet di Claude Desktop
+
+Richiesta dell'owner del 2026-12-05: correggere gli avvisi di Dependabot del repository (69 aperti) e la voce di Claude Desktop, che ignorava il server MCP configurato con un `url`.
+
+**Stato (2026-12-05): M39-S1…S4 fatte e committate per sessione, rilasciate come 2.4.1 (tag `v2.4.1`, il push lo fa l'owner). I 9 avvisi di vite ed esbuild (VitePress) sono chiusi su GitHub come rischio tollerabile; gli altri si chiudono con il push su `main`.**
+
+| Sessione   | Contenuto                                                                                                                                                                                                                            | Stato              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| **M39-S1** | Dipendenze npm: `mermaid-to-excalidraw` 1.1.3 con `mermaid` 10.9.8, `katex`, `uuid`, `dompurify` 3.5.1, `react-router` 7.18.7, `image-size` 2.3.0; negli strumenti `tar` 8.0.2, `cross-spawn` 7.1.2, `minimatch` 11 con eslint 10.16 | fatta (2026-12-05) |
+| **M39-S2** | Moduli Go: `testcontainers-go` 0.45.0 (`moby/go-archive` 0.3.3, `moby/sys/user` 0.4.1), `kin-openapi` 0.152.0 e `go-jose` 4.1.6 in `tools/go.mod`                                                                                    | fatta (2026-12-05) |
+| **M39-S3** | Snippet di Claude Desktop con `mcp-remote` nella sezione «Agenti (MCP)» e nella guida utente                                                                                                                                         | fatta (2026-12-05) |
+| **M39-S4** | Rilascio 2.4.1: `info.version`, esempio Compose, perimetro del pentest, sezione `[2.4.1]` del CHANGELOG, tag `v2.4.1`                                                                                                                | fatta (2026-12-05) |
+
 ## 14. Trasversale: test e verifica
 
 | Livello            | Strumento                                                                         | Dove                                                       |

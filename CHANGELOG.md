@@ -6,6 +6,28 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-05
+
+Rilascio di sicurezza delle dipendenze e correzione dello snippet di Claude Desktop (M39). Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.4.1 lavorano con client e cloud 2.4.0, 2.3.x, 2.2.x, 2.1.x e 2.0.x.
+
+### Sicurezza
+
+- **Dipendenze npm aggiornate per gli avvisi di Dependabot**: `@excalidraw/mermaid-to-excalidraw` 1.1.3 con `mermaid` 10.9.8 (sanificazione di etichette, `classDef` e configurazione, iniezione di CSS, cicli infiniti nei diagrammi Gantt e XY, prototype pollution), `katex` 0.18/0.19, `uuid` 14, `dompurify` 3.5.1 (aggiramento di `SAFE_FOR_TEMPLATES`), `react-router` 7.18.7 nella console, `image-size` 2.3.0 (mai caricato nel browser da `pptxgenjs`). Strumenti di sviluppo: `tar` 8.0.2, `cross-spawn` 7.1.2, `minimatch` 11 con eslint 10.16.
+- **Moduli Go**: `testcontainers-go` 0.45.0, con `moby/go-archive` 0.3.3 e `moby/sys/user` 0.4.1 (solo nei test d'integrazione); nel modulo degli strumenti `kin-openapi` 0.152.0 e `go-jose` 4.1.6, come già nell'app e nel cloud. Il codice generato non cambia.
+- Gli avvisi su `vite` 5.4.21 ed `esbuild` 0.21.5 restano: arrivano solo da VitePress 1.6.4, cioè dal sito della documentazione eseguito in locale, e sono chiusi su GitHub come rischio tollerabile fino a VitePress 2.
+
+### Correzioni
+
+- **Claude Desktop negli snippet della sezione «Agenti (MCP)»**: Claude Desktop avvia dal suo file di configurazione solo server con un comando e ignora una voce con `url` («Impossibile caricare alcuni server MCP»). La sezione propone ora la voce che funziona, con il ponte `mcp-remote` (`npx -y mcp-remote <indirizzo>`), e la guida utente lo spiega.
+
+### Contratti
+
+- `api/openapi.yaml`: `info.version` a 2.4.1 (stub rigenerati); nessuna operazione nuova né cambiata.
+
+### Verificato
+
+Sull'albero delle dipendenze aggiornate: `task tools` e `task gen` senza differenze nel codice generato, `task ci` verde, `task test-integration` e `task test-desktop-e2e` verdi (testcontainers 0.45). Per lo snippet di Claude Desktop: test degli snippet e della sezione, i18n, typecheck, eslint, `task parity` e la spec e2e `mcp-agents` verdi; il ponte `mcp-remote` 0.17.4 risponde a `initialize` e `tools/list` contro il server reale. Le prove manuali di un diagramma Mermaid e della conversione Mermaid → Excalidraw nell'app restano da fare.
+
 ## [2.4.0] - 2026-12-05
 
 Server MCP per agenti esterni (M38, ADR-0079, proposta), solo client desktop: Claude Code, Codex, opencode, pi e simili lavorano sui vostri vault tramite il Model Context Protocol, con le stesse regole dell'interfaccia. Il server è **spento di default**: lo si accende nelle impostazioni, sezione _Agenti (MCP)_. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.4.0 lavorano con client e cloud 2.3.x, 2.2.x, 2.1.x e 2.0.x. Decisione: [ADR-0079](docs/adr/0079-server-mcp-integrato.md), **proposta**, da recepire in `Specifications.md` dall'owner.
