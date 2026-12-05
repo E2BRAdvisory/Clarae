@@ -13,18 +13,21 @@ function Row({
   field,
   label,
   id,
+  className,
   children,
 }: {
   field: keyof EditorSettings;
   label: string;
   id: string;
+  /** Extra class of the row, for a layout of its own. */
+  className?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const key = editorKeyOf(field);
   const locked = useManaged((m) => (key ? isLocked(m.locked, `editor.${key}`) : false));
   return (
-    <div className={`row${locked ? ' managed' : ''}`}>
+    <div className={`row${className ? ` ${className}` : ''}${locked ? ' managed' : ''}`}>
       <label htmlFor={id}>{label}</label>
       <fieldset className="row-controls" disabled={locked}>
         {children}
@@ -104,7 +107,12 @@ function HiddenFolders() {
   const text = draft ?? stored.join('\n');
   const { invalid } = parseRules(text.split('\n'));
   return (
-    <Row field="hiddenFolders" label={t('settings.hiddenFolders')} id="hiddenFolders">
+    <Row
+      field="hiddenFolders"
+      label={t('settings.hiddenFolders')}
+      id="hiddenFolders"
+      className="hidden-folders-row"
+    >
       <textarea
         id="hiddenFolders"
         rows={4}

@@ -681,6 +681,24 @@ button.icon[aria-pressed='true'] {
 .hidden-folders-invalid {
   color: var(--danger);
 }
+/* Settings › Files: title and a full-width field on the first line, the rules and warnings below. */
+.modal .row.hidden-folders-row {
+  flex-wrap: wrap;
+}
+.hidden-folders-row > label {
+  flex: none;
+  white-space: nowrap;
+}
+.hidden-folders-row textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  resize: vertical;
+}
+.hidden-folders-row #hiddenFoldersHelp,
+.hidden-folders-row .hidden-folders-invalid,
+.hidden-folders-row .managed-note {
+  flex-basis: 100%;
+}
 .tree .node .count {
   margin-left: auto;
   font-size: 11px;
