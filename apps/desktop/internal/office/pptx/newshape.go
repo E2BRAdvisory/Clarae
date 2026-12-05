@@ -27,6 +27,13 @@ func defaultName(n Shape) string {
 		return "Group " + strconv.Itoa(n.ID)
 	case KindPlaceholder:
 		return "Placeholder " + strconv.Itoa(n.ID)
+	case KindChart:
+		return "Chart " + strconv.Itoa(n.ID)
+	case KindMedia:
+		if n.Media != nil && n.Media.Kind == MediaAudio {
+			return "Audio " + strconv.Itoa(n.ID)
+		}
+		return "Video " + strconv.Itoa(n.ID)
 	}
 	return "Shape " + strconv.Itoa(n.ID)
 }
@@ -48,6 +55,10 @@ func (pc *patchCtx) createShape(n Shape) (*node, error) {
 		return pc.createGroup(n)
 	case KindOpaque:
 		return pc.createOpaque(n)
+	case KindMedia:
+		return pc.createMedia(n)
+	case KindChart:
+		return pc.createChart(n)
 	}
 	return nil, invalidf("shape %d: unknown kind %q", n.ID, n.Kind)
 }
@@ -86,7 +97,15 @@ func (pc *patchCtx) createSp(n Shape) (*node, error) {
 		if !supportedPresets[geom] {
 			return nil, invalidf("shape %d: unsupported preset geometry %q", n.ID, geom)
 		}
-		spPr.insertOrdered(newElem("a", "prstGeom", "prst", geom).add(newElem("a", "avLst")), orderSpPr)
+		g := newElem("a", "prstGeom", "prst", geom)
+		av, err := avListNode(n.ID, n.Adj)
+		if err != nil {
+			return nil, err
+		}
+		g.add(av)
+		spPr.insertOrdered(g, orderSpPr)
+	} else if len(n.Adj) > 0 {
+		return nil, invalidf("shape %d: adjust values need a preset geometry", n.ID)
 	}
 	fill := n.Fill
 	if fill == nil && n.Kind == KindTextbox {
@@ -216,7 +235,11 @@ func (pc *patchCtx) createTable(n Shape) (*node, error) {
 			if err := pc.patchBody(tx, zero, c.Text); err != nil {
 				return nil, err
 			}
-			tc.add(tx, newElem("a", "tcPr"))
+			pr := newElem("a", "tcPr")
+			tc.add(tx, pr)
+			if err := pc.setCellPr(tc, TableCell{}, c); err != nil {
+				return nil, err
+			}
 			tr.add(tc)
 		}
 		tbl.add(tr)
@@ -241,7 +264,7 @@ func (pc *patchCtx) createGroup(n Shape) (*node, error) {
 	}
 	setXfrmOne(g, x)
 	for _, ch := range n.Children {
-		el, err := pc.createShape(ch)
+		el, err := pc.placeShape(ch, n.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -293,7 +316,13 @@ func (pc *patchCtx) createOpaque(n Shape) (*node, error) {
 		// still has, no longer used by any shape: it takes them over again.
 		own := true
 		for _, id := range rids {
-			if !pc.orphans[id] {
+			if pc.orphans[id] {
+				continue
+			}
+			// one a save removed with its shape (media, picture, chart): back from the grave under its id
+			if _, ok, err := pc.restoreRel(id, true, "image", "video", "audio", "media", "chart", "package"); err != nil {
+				return nil, err
+			} else if !ok {
 				own = false
 			}
 		}

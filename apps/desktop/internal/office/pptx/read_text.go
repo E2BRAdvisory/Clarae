@@ -61,6 +61,9 @@ func (t *theme) readLevel(pPr *node) TextLevel {
 	lv.MarL = i64p(intAttr(pPr, "marL"))
 	lv.Indent = i64p(intAttr(pPr, "indent"))
 	lv.Bullet = readBullet(pPr)
+	lv.LineSpacing = readSpacing(pPr.child(nsA, "lnSpc"))
+	lv.SpaceBefore = readSpacing(pPr.child(nsA, "spcBef"))
+	lv.SpaceAfter = readSpacing(pPr.child(nsA, "spcAft"))
 	if d := pPr.child(nsA, "defRPr"); d != nil {
 		if sz, ok := intAttr(d, "sz"); ok {
 			lv.Size = int(sz)
@@ -120,6 +123,15 @@ func (dst *TextLevel) overlay(src TextLevel) {
 	if src.Bullet != nil {
 		dst.Bullet = src.Bullet
 	}
+	if src.LineSpacing != nil {
+		dst.LineSpacing = src.LineSpacing
+	}
+	if src.SpaceBefore != nil {
+		dst.SpaceBefore = src.SpaceBefore
+	}
+	if src.SpaceAfter != nil {
+		dst.SpaceAfter = src.SpaceAfter
+	}
 }
 
 // readRun reads a:r, a:br or a:fld; ok is false for anything else.
@@ -161,6 +173,24 @@ func (t *theme) readRun(r *node) (Run, bool) {
 	return run, true
 }
 
+// readSpacing reads a:lnSpc, a:spcBef or a:spcAft: nil when it is absent or has neither form.
+func readSpacing(n *node) *Spacing {
+	if n == nil {
+		return nil
+	}
+	if p := n.child(nsA, "spcPct"); p != nil {
+		if v, ok := attrInt(p, "val"); ok {
+			return &Spacing{Pct: &v}
+		}
+	}
+	if p := n.child(nsA, "spcPts"); p != nil {
+		if v, ok := attrInt(p, "val"); ok {
+			return &Spacing{Pts: &v}
+		}
+	}
+	return nil
+}
+
 func (t *theme) readParagraph(p *node) Paragraph {
 	para := Paragraph{Runs: []Run{}}
 	if pPr := p.child(nsA, "pPr"); pPr != nil {
@@ -171,6 +201,9 @@ func (t *theme) readParagraph(p *node) Paragraph {
 		para.MarL = i64p(intAttr(pPr, "marL"))
 		para.Indent = i64p(intAttr(pPr, "indent"))
 		para.Bullet = readBullet(pPr)
+		para.LineSpacing = readSpacing(pPr.child(nsA, "lnSpc"))
+		para.SpaceBefore = readSpacing(pPr.child(nsA, "spcBef"))
+		para.SpaceAfter = readSpacing(pPr.child(nsA, "spcAft"))
 	}
 	for _, k := range p.elems() {
 		if run, ok := t.readRun(k); ok {

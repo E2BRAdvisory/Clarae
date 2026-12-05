@@ -40,7 +40,7 @@ func TestUndoOfADeletedSlideWithAChart(t *testing.T) {
 	if !strings.Contains(f.str("ppt/slides/slide2.xml"), "c:chart") || !strings.Contains(f.str("ppt/slides/_rels/slide2.xml.rels"), "../charts/chart1.xml") {
 		t.Error("the chart is not wired to the slide")
 	}
-	if back.Slides[1].Notes[0] != orig.Slides[1].Notes[0] || findShape(t, back.Slides[1], 9).Opaque == nil {
+	if back.Slides[1].Notes[0] != orig.Slides[1].Notes[0] || findShape(t, back.Slides[1], 9).Chart == nil {
 		t.Error("the slide came back different")
 	}
 	// the restored file opens and saves again unchanged
@@ -111,6 +111,7 @@ func TestChartCannotBePastedOnAnotherSlide(t *testing.T) {
 	dk := cloneDeck(t, d.Deck())
 	chart := *findShape(t, dk.Slides[1], 9)
 	chart.ID = 40
+	chart.Chart.Table = nil // no table to build a new chart from
 	dk.Slides[2].Shapes = append(dk.Slides[2].Shapes, chart)
 	if _, _, err := d.SaveDeck(dk); err == nil {
 		t.Fatal("a chart with relationships was copied to another slide")

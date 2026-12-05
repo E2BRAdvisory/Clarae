@@ -130,6 +130,23 @@ func (pc *patchCtx) patchBody(tx *node, orig, nw TextBody) error {
 	return nil
 }
 
+// spacingNode builds a:lnSpc, a:spcBef or a:spcAft from a spacing with exactly one form set.
+func spacingNode(name string, s *Spacing) (*node, error) {
+	switch {
+	case s.Pct != nil && s.Pts == nil:
+		if *s.Pct < 0 || *s.Pct > 13200000 {
+			return nil, invalidf("%s: %d%% out of range", name, *s.Pct)
+		}
+		return newElem("a", name).add(newElem("a", "spcPct", "val", strconv.Itoa(*s.Pct))), nil
+	case s.Pts != nil && s.Pct == nil:
+		if *s.Pts < 0 || *s.Pts > 158400 {
+			return nil, invalidf("%s: %d points out of range", name, *s.Pts)
+		}
+		return newElem("a", name).add(newElem("a", "spcPts", "val", strconv.Itoa(*s.Pts))), nil
+	}
+	return nil, invalidf("%s needs exactly one of pct and pts", name)
+}
+
 func isRunLike(k *node) bool {
 	return k.is(nsA, "r") || k.is(nsA, "br") || k.is(nsA, "fld")
 }
@@ -193,6 +210,25 @@ func (pc *patchCtx) patchParagraph(p *node, orig, nw Paragraph) error {
 			}
 		}
 		getPPr().setChild(b, bulletKids, orderPPr)
+	}
+	for _, sp := range []struct {
+		name string
+		n, o *Spacing
+	}{{"lnSpc", nw.LineSpacing, orig.LineSpacing}, {"spcBef", nw.SpaceBefore, orig.SpaceBefore}, {"spcAft", nw.SpaceAfter, orig.SpaceAfter}} {
+		if same(sp.n, sp.o) {
+			continue
+		}
+		var e *node
+		if sp.n != nil {
+			var err error
+			if e, err = spacingNode(sp.name, sp.n); err != nil {
+				return err
+			}
+		}
+		if e == nil && pPr == nil {
+			continue
+		}
+		getPPr().setChild(e, []string{sp.name}, orderPPr)
 	}
 	// runs
 	var runNodes []*node

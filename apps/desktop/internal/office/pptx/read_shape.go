@@ -5,14 +5,6 @@ import (
 	"strings"
 )
 
-// supportedPresets are the preset geometries the model edits; any other is an opaque shape.
-var supportedPresets = map[string]bool{
-	"rect": true, "roundRect": true, "ellipse": true, "triangle": true, "rtTriangle": true, "diamond": true,
-	"parallelogram": true, "trapezoid": true, "pentagon": true, "hexagon": true, "octagon": true,
-	"line": true, "straightConnector1": true, "rightArrow": true, "leftArrow": true, "upArrow": true,
-	"downArrow": true, "leftRightArrow": true, "chevron": true, "homePlate": true, "plus": true, "star5": true,
-}
-
 const maxGroupDepth = 24
 
 // resCtx carries what placeholders inherit from: the layout and master placeholder shapes, the
@@ -31,7 +23,8 @@ type shapeReader struct {
 	rc   *resCtx // nil: no inheritance (master and layout shapes)
 	th   *theme
 	ids  map[*node]int
-	root *node // the part's root, whose namespace declarations an opaque shape takes along
+	root *node     // the part's root, whose namespace declarations an opaque shape takes along
+	med  *mediaEnv // resolves media shapes (slides only); nil: they stay opaque
 }
 
 func isShapeElem(n *node) bool {
@@ -246,41 +239,6 @@ func readXfrm(x *node) *Transform {
 	return t
 }
 
-func (t *theme) readFill(parent *node) *Fill {
-	for _, k := range parent.elems() {
-		if k.space != nsA {
-			continue
-		}
-		switch k.local {
-		case "noFill":
-			return &Fill{Type: "none"}
-		case "solidFill":
-			return &Fill{Type: "solid", Color: t.readColor(k)}
-		case "gradFill", "blipFill", "pattFill", "grpFill":
-			return &Fill{Type: "other"}
-		}
-	}
-	return nil
-}
-
-func (t *theme) readLine(ln *node) *Line {
-	if ln == nil {
-		return nil
-	}
-	l := &Line{}
-	l.Width, _ = intAttr(ln, "w")
-	if ln.child(nsA, "noFill") != nil {
-		l.None = true
-	}
-	if f := ln.child(nsA, "solidFill"); f != nil {
-		l.Color = t.readColor(f)
-	}
-	l.Dash = ln.child(nsA, "prstDash").attrOr("val", "")
-	l.Head = ln.child(nsA, "headEnd").attrOr("type", "")
-	l.Tail = ln.child(nsA, "tailEnd").attrOr("type", "")
-	return l
-}
-
 // shapes reads the shape elements that are children of parent (a spTree or a grpSp).
 func (sr *shapeReader) shapes(parent *node, depth int) []Shape {
 	out := []Shape{}
@@ -368,6 +326,13 @@ func (sr *shapeReader) shape(n *node, depth int) Shape {
 		return sh
 	case n.is(nsP, "graphicFrame"):
 		gd := n.child(nsA, "graphic").child(nsA, "graphicData")
+		if sr.med != nil {
+			if c := sr.med.readChart(n); c != nil {
+				sh.Kind = KindChart
+				sh.Chart = c
+				return sh
+			}
+		}
 		if tbl := gd.child(nsA, "tbl"); tbl != nil {
 			sh.Kind = KindTable
 			sh.Table = th.readTable(tbl)
@@ -376,6 +341,13 @@ func (sr *shapeReader) shape(n *node, depth int) Shape {
 		return sr.opaque(sh, n, lastSegment(gd.attrOr("uri", "graphic-frame")))
 	case n.is(nsP, "pic"):
 		blip := n.path("p:blipFill", "a:blip")
+		if sr.med != nil {
+			if m := sr.med.readMedia(n, sh.ID); m != nil {
+				sh.Kind = KindMedia
+				sh.Media = m
+				return sh
+			}
+		}
 		for _, d := range nvOf(n).child(nsP, "nvPr").elems() {
 			switch d.local {
 			case "videoFile", "audioFile", "wavAudioFile", "quickTimeFile":
@@ -408,11 +380,12 @@ func (sr *shapeReader) shape(n *node, depth int) Shape {
 	case n.is(nsP, "cxnSp"):
 		spPr := n.child(nsP, "spPr")
 		prst := spPr.child(nsA, "prstGeom").attrOr("prst", "")
-		if spPr.child(nsA, "custGeom") != nil || (prst != "line" && prst != "straightConnector1") {
+		if spPr.child(nsA, "custGeom") != nil || !supportedPresets[prst] {
 			return sr.opaque(sh, n, "connector")
 		}
 		sh.Kind = KindShape
 		sh.Geom = prst
+		sh.Adj = readAdj(spPr.child(nsA, "prstGeom"))
 		sh.Fill = th.readFill(spPr)
 		sh.Line = th.readLine(spPr.child(nsA, "ln"))
 		return sh
@@ -437,6 +410,7 @@ func (sr *shapeReader) shape(n *node, depth int) Shape {
 	}
 	sh.Geom = prst
 	if spPr != nil {
+		sh.Adj = readAdj(spPr.child(nsA, "prstGeom"))
 		sh.Fill = th.readFill(spPr)
 		sh.Line = th.readLine(spPr.child(nsA, "ln"))
 	}
@@ -446,6 +420,28 @@ func (sr *shapeReader) shape(n *node, depth int) Shape {
 		sh.Derived = sr.rc.derive(sh, tx)
 	}
 	return sh
+}
+
+// readCell reads a table cell: its text, merge attributes, fill and borders.
+func (th *theme) readCell(tc *node) TableCell {
+	cell := TableCell{}
+	if tb := th.readTextBody(tc.child(nsA, "txBody")); tb != nil {
+		cell.Text = *tb
+	}
+	if v, ok := intAttr(tc, "gridSpan"); ok && v > 1 {
+		cell.GridSpan = int(v)
+	}
+	if v, ok := intAttr(tc, "rowSpan"); ok && v > 1 {
+		cell.RowSpan = int(v)
+	}
+	if b := boolAttr(tc, "hMerge"); b != nil {
+		cell.HMerge = *b
+	}
+	if b := boolAttr(tc, "vMerge"); b != nil {
+		cell.VMerge = *b
+	}
+	th.readCellPr(&cell, tc.child(nsA, "tcPr"))
+	return cell
 }
 
 func (th *theme) readTable(tbl *node) *Table {
@@ -458,23 +454,7 @@ func (th *theme) readTable(tbl *node) *Table {
 		row := TableRow{Cells: []TableCell{}}
 		row.H, _ = intAttr(tr, "h")
 		for _, tc := range tr.childrenNamed(nsA, "tc") {
-			cell := TableCell{}
-			if tb := th.readTextBody(tc.child(nsA, "txBody")); tb != nil {
-				cell.Text = *tb
-			}
-			if v, ok := intAttr(tc, "gridSpan"); ok && v > 1 {
-				cell.GridSpan = int(v)
-			}
-			if v, ok := intAttr(tc, "rowSpan"); ok && v > 1 {
-				cell.RowSpan = int(v)
-			}
-			if b := boolAttr(tc, "hMerge"); b != nil {
-				cell.HMerge = *b
-			}
-			if b := boolAttr(tc, "vMerge"); b != nil {
-				cell.VMerge = *b
-			}
-			row.Cells = append(row.Cells, cell)
+			row.Cells = append(row.Cells, th.readCell(tc))
 		}
 		t.Rows = append(t.Rows, row)
 	}

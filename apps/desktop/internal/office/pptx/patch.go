@@ -21,6 +21,44 @@ type patchCtx struct {
 	used      map[int]bool
 	nextID    int
 	orphans   map[string]bool // relationships of the slide that no element uses (left by a deleted shape)
+
+	// the shapes of the slide as the file has them, by id at any depth: a shape that changes container
+	// (grouping, ungrouping) keeps its element, and with it everything the model does not carry
+	ids       map[*node]int
+	allEl     map[int]*node
+	allOrig   map[int]Shape
+	parentOf  map[int]int // id of the group a shape is in, 0 for the top level
+	placed    map[int]bool
+	replaced  []string // image relationships a picture no longer uses
+	s         *saver   // the save this edit belongs to (the grave), nil in tests of the patch alone
+	mediaNew  int      // media shapes this edit creates (the limit per slide)
+	chartsNew int      // charts this edit creates
+}
+
+// indexShapes records the shape elements under parent and the shapes of the model that were read from them.
+func (pc *patchCtx) indexShapes(parent *node, ids map[*node]int, orig []Shape, parentID int) {
+	pc.ids = ids
+	if pc.allEl == nil {
+		pc.allEl, pc.allOrig, pc.parentOf, pc.placed = map[int]*node{}, map[int]Shape{}, map[int]int{}, map[int]bool{}
+	}
+	for _, k := range parent.kids {
+		if isShapeElem(k) {
+			id := ids[k]
+			pc.allEl[id] = k
+			pc.parentOf[id] = parentID
+			if k.is(nsP, "grpSp") {
+				pc.indexShapes(k, ids, nil, id)
+			}
+		}
+	}
+	var walk func(list []Shape)
+	walk = func(list []Shape) {
+		for _, o := range list {
+			pc.allOrig[o.ID] = o
+			walk(o.Children)
+		}
+	}
+	walk(orig)
 }
 
 func (pc *patchCtx) freshID() int {
@@ -62,120 +100,6 @@ func onOff(b bool) string {
 		return "1"
 	}
 	return "0"
-}
-
-// colorNode builds the color element for c: the theme color if the name is set and Hex is what it
-// resolves to (or absent), else an sRGB value.
-func (pc *patchCtx) colorNode(c *Color) (*node, error) {
-	if c == nil {
-		return newElem("a", "srgbClr", "val", "000000"), nil
-	}
-	if c.Scheme != "" {
-		if !validSchemeName(c.Scheme) {
-			return nil, invalidf("unknown theme color %q", c.Scheme)
-		}
-		if res := pc.th.scheme(c.Scheme); c.Hex == "" || strings.EqualFold(c.Hex, res) {
-			return newElem("a", "schemeClr", "val", c.Scheme), nil
-		}
-	}
-	v, ok := hexColor(strings.TrimPrefix(c.Hex, "#"))
-	if !ok {
-		return nil, invalidf("invalid color %q", c.Hex)
-	}
-	return newElem("a", "srgbClr", "val", strings.TrimPrefix(v, "#")), nil
-}
-
-func validSchemeName(s string) bool {
-	switch s {
-	case "bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink", "dk1", "lt1", "dk2", "lt2", "phClr":
-		return true
-	}
-	return false
-}
-
-func (pc *patchCtx) fillNode(f *Fill) (*node, error) {
-	switch f.Type {
-	case "none":
-		return newElem("a", "noFill"), nil
-	case "solid":
-		c, err := pc.colorNode(f.Color)
-		if err != nil {
-			return nil, err
-		}
-		return newElem("a", "solidFill").add(c), nil
-	}
-	return nil, nil
-}
-
-// setFill writes a fill into a spPr (or bgPr); a nil fill removes it and "other" leaves it alone.
-func (pc *patchCtx) setFill(holder *node, f *Fill) error {
-	if f != nil && f.Type == "other" {
-		return nil
-	}
-	if f == nil {
-		holder.setChild(nil, fillNames, orderSpPr)
-		return nil
-	}
-	n, err := pc.fillNode(f)
-	if err != nil {
-		return err
-	}
-	if n == nil {
-		return invalidf("unknown fill type %q", f.Type)
-	}
-	holder.setChild(n, fillNames, orderSpPr)
-	return nil
-}
-
-func (pc *patchCtx) setLine(spPr *node, o, n *Line) error {
-	if n == nil {
-		spPr.setChild(nil, []string{"ln"}, orderSpPr)
-		return nil
-	}
-	var old Line
-	if o != nil {
-		old = *o
-	}
-	ln := spPr.child(nsA, "ln")
-	if ln == nil {
-		ln = newElem("a", "ln")
-		spPr.insertOrdered(ln, orderSpPr)
-	}
-	if n.Width != old.Width {
-		if n.Width > 0 {
-			ln.setAttr("w", strconv.FormatInt(n.Width, 10))
-		} else {
-			ln.delAttr("w")
-		}
-	}
-	if n.None != old.None || !same(n.Color, old.Color) {
-		var f *node
-		switch {
-		case n.None:
-			f = newElem("a", "noFill")
-		case n.Color != nil:
-			c, err := pc.colorNode(n.Color)
-			if err != nil {
-				return err
-			}
-			f = newElem("a", "solidFill").add(c)
-		}
-		ln.setChild(f, []string{"noFill", "solidFill", "gradFill", "pattFill"}, orderLn)
-	}
-	setVal := func(local, attrName, v, ov string) {
-		if v == ov {
-			return
-		}
-		var e *node
-		if v != "" {
-			e = newElem("a", local, attrName, v)
-		}
-		ln.setChild(e, []string{local}, orderLn)
-	}
-	setVal("prstDash", "val", n.Dash, old.Dash)
-	setVal("headEnd", "type", n.Head, old.Head)
-	setVal("tailEnd", "type", n.Tail, old.Tail)
-	return nil
 }
 
 // xfrmTargets are the shape elements whose transform an edit of el sets: the element itself, or the
@@ -274,20 +198,11 @@ func setXfrmOne(el *node, t *Transform) {
 	}
 }
 
-// patchShapes brings the shape elements under parent (a spTree or a grpSp) in line with nw, given
-// the shapes as they were read (orig). Shapes of orig that nw lacks are dropped, new ones are
-// built, the order is nw's, and what is not a shape (nvGrpSpPr, grpSpPr, extLst) stays.
-func (pc *patchCtx) patchShapes(parent *node, ids map[*node]int, orig, nw []Shape) error {
-	byID := map[int]*node{}
-	origByID := map[int]Shape{}
-	for _, k := range parent.kids {
-		if isShapeElem(k) {
-			byID[ids[k]] = k
-		}
-	}
-	for _, o := range orig {
-		origByID[o.ID] = o
-	}
+// patchShapes brings the shape elements under parent (a spTree or a grpSp, parentID its id or 0) in
+// line with nw. Shapes the model omits are dropped, new ones are built, the order is nw's, a shape that
+// came from another container keeps its element, and what is not a shape (nvGrpSpPr, grpSpPr, extLst)
+// stays.
+func (pc *patchCtx) patchShapes(parent *node, parentID int, nw []Shape) error {
 	var lead, trail []*node
 	seenShape := false
 	for _, k := range parent.kids {
@@ -304,16 +219,7 @@ func (pc *patchCtx) patchShapes(parent *node, ids map[*node]int, orig, nw []Shap
 	}
 	kids := append([]*node(nil), lead...)
 	for _, n := range nw {
-		el, ok := byID[n.ID]
-		o, hadOrig := origByID[n.ID]
-		if ok && hadOrig && o.Kind == n.Kind {
-			if err := pc.patchShape(el, ids, o, n); err != nil {
-				return err
-			}
-			kids = append(kids, el)
-			continue
-		}
-		el, err := pc.createShape(n)
+		el, err := pc.placeShape(n, parentID)
 		if err != nil {
 			return err
 		}
@@ -323,7 +229,24 @@ func (pc *patchCtx) patchShapes(parent *node, ids map[*node]int, orig, nw []Shap
 	return nil
 }
 
-func (pc *patchCtx) patchShape(el *node, ids map[*node]int, o, n Shape) error {
+// placeShape returns the element of a shape of the model: the one of the file, patched, or a new one.
+func (pc *patchCtx) placeShape(n Shape, parentID int) (*node, error) {
+	el, ok := pc.allEl[n.ID]
+	o, hadOrig := pc.allOrig[n.ID]
+	if ok && hadOrig && o.Kind == n.Kind && !pc.placed[n.ID] {
+		pc.placed[n.ID] = true
+		if old := pc.parentOf[n.ID]; old != parentID {
+			n = pc.reparent(n, o, old, parentID)
+		}
+		if err := pc.patchShape(el, o, n); err != nil {
+			return nil, err
+		}
+		return el, nil
+	}
+	return pc.createShape(n)
+}
+
+func (pc *patchCtx) patchShape(el *node, o, n Shape) error {
 	o.Derived, n.Derived = nil, nil
 	if same(o, n) {
 		return nil
@@ -346,17 +269,27 @@ func (pc *patchCtx) patchShape(el *node, ids map[*node]int, o, n Shape) error {
 	switch o.Kind {
 	case KindOpaque:
 		return nil
+	case KindChart:
+		if o.Chart != nil && n.Chart != nil {
+			return pc.patchChart(n.ID, o.Chart, n.Chart)
+		}
+		return nil
+	case KindMedia:
+		if o.Media != nil && n.Media != nil {
+			return pc.patchMedia(el, n.ID, o.Media, n.Media)
+		}
+		return nil
 	case KindGroup:
-		return pc.patchShapes(el, ids, o.Children, n.Children)
+		return pc.patchShapes(el, n.ID, n.Children)
 	case KindTable:
 		if o.Table != nil && n.Table != nil && !same(o.Table, n.Table) {
 			return pc.patchTable(el, *o.Table, *n.Table)
 		}
 		return nil
 	case KindPicture:
-		if o.Picture != nil && n.Picture != nil && n.Picture.Alt != o.Picture.Alt {
-			if c := cNvPrOf(el); c != nil {
-				c.setAttr("descr", cleanText(n.Picture.Alt))
+		if o.Picture != nil && n.Picture != nil {
+			if err := pc.patchPicture(el, n.ID, o.Picture, n.Picture); err != nil {
+				return err
 			}
 		}
 		if !same(o.Line, n.Line) {
@@ -367,26 +300,60 @@ func (pc *patchCtx) patchShape(el *node, ids map[*node]int, o, n Shape) error {
 		return nil
 	}
 	// textbox, placeholder, shape
+	if o.Kind == KindPlaceholder && n.Ph != nil && !same(o.Ph, n.Ph) {
+		if ph := el.path("p:nvSpPr", "p:nvPr", "p:ph"); ph != nil {
+			if n.Ph.Type != "" {
+				ph.setAttr("type", cleanText(n.Ph.Type))
+			} else {
+				ph.delAttr("type")
+			}
+			if n.Ph.Idx != nil {
+				if *n.Ph.Idx < 0 || *n.Ph.Idx >= 1<<20 {
+					return invalidf("shape %d: placeholder index %d out of range", n.ID, *n.Ph.Idx)
+				}
+				ph.setAttr("idx", strconv.Itoa(*n.Ph.Idx))
+			} else {
+				ph.delAttr("idx")
+			}
+		}
+	}
 	spPr := el.child(nsP, "spPr")
 	if spPr == nil {
 		spPr = newElem("p", "spPr")
 		el.insertOrdered(spPr, orderShape)
 	}
-	if n.Geom != o.Geom && n.Geom != "" {
-		if !supportedPresets[n.Geom] {
-			return invalidf("shape %d: unsupported preset geometry %q", n.ID, n.Geom)
-		}
+	geomChanged := n.Geom != o.Geom && n.Geom != ""
+	adjChanged := !same(o.Adj, n.Adj)
+	if geomChanged || adjChanged {
 		g := spPr.child(nsA, "prstGeom")
-		if g == nil {
-			g = newElem("a", "prstGeom")
-			g.add(newElem("a", "avLst"))
-			spPr.setChild(nil, []string{"custGeom"}, orderSpPr)
-			spPr.insertOrdered(g, orderSpPr)
+		if geomChanged {
+			if !supportedPresets[n.Geom] {
+				return invalidf("shape %d: unsupported preset geometry %q", n.ID, n.Geom)
+			}
+			if g == nil {
+				g = newElem("a", "prstGeom")
+				g.add(newElem("a", "avLst"))
+				spPr.setChild(nil, []string{"custGeom"}, orderSpPr)
+				spPr.insertOrdered(g, orderSpPr)
+			}
+			g.setAttr("prst", n.Geom)
+			if !adjChanged { // the adjust values belong to the old preset
+				g.setChild(newElem("a", "avLst"), []string{"avLst"}, []string{"avLst"})
+			}
 		}
-		g.setAttr("prst", n.Geom)
+		if adjChanged {
+			if g == nil {
+				return invalidf("shape %d: adjust values need a preset geometry", n.ID)
+			}
+			av, err := avListNode(n.ID, n.Adj)
+			if err != nil {
+				return err
+			}
+			g.setChild(av, []string{"avLst"}, []string{"avLst"})
+		}
 	}
 	if !same(o.Fill, n.Fill) {
-		if err := pc.setFill(spPr, n.Fill); err != nil {
+		if err := pc.setFillIn(spPr, orderSpPr, o.Fill, n.Fill); err != nil {
 			return err
 		}
 	}
@@ -408,6 +375,266 @@ func (pc *patchCtx) patchShape(el *node, ids map[*node]int, o, n Shape) error {
 		return pc.patchBody(tx, ot, *n.Text)
 	}
 	return nil
+}
+
+func validAdjName(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// avListNode builds a:avLst from the adjust values of the model.
+func avListNode(id int, adj []Adjust) (*node, error) {
+	if len(adj) > maxAdjust {
+		return nil, invalidf("shape %d: more than %d adjust values", id, maxAdjust)
+	}
+	av := newElem("a", "avLst")
+	seen := map[string]bool{}
+	for _, a := range adj {
+		if !validAdjName(a.Name) {
+			return nil, invalidf("shape %d: invalid adjust name %q", id, a.Name)
+		}
+		if seen[a.Name] {
+			return nil, invalidf("shape %d: adjust %q is listed twice", id, a.Name)
+		}
+		seen[a.Name] = true
+		var f string
+		switch {
+		case a.Val != nil:
+			f = "val " + strconv.FormatInt(*a.Val, 10)
+		case a.Fmla != "" && len(a.Fmla) <= maxAdjFmla:
+			f = cleanText(a.Fmla)
+		default:
+			return nil, invalidf("shape %d: adjust %q has no value", id, a.Name)
+		}
+		av.add(newElem("a", "gd", "name", a.Name, "fmla", f))
+	}
+	return av, nil
+}
+
+const maxCropAbs = 1_000_000
+
+func setCrop(blipFill *node, c *Crop) error {
+	if c != nil {
+		for _, v := range []int{c.L, c.T, c.R, c.B} {
+			if v < -maxCropAbs || v > maxCropAbs {
+				return invalidf("picture crop %d out of range", v)
+			}
+		}
+		if c.L+c.R >= 100000 || c.T+c.B >= 100000 {
+			return invalidf("picture crop leaves nothing of the image")
+		}
+	}
+	if c == nil || (c.L == 0 && c.T == 0 && c.R == 0 && c.B == 0) {
+		blipFill.setChild(nil, []string{"srcRect"}, orderBlipFill)
+		return nil
+	}
+	sr := blipFill.child(nsA, "srcRect")
+	if sr == nil {
+		sr = newElem("a", "srcRect")
+		blipFill.insertOrdered(sr, orderBlipFill)
+	}
+	for _, f := range []struct {
+		name string
+		v    int
+	}{{"l", c.L}, {"t", c.T}, {"r", c.R}, {"b", c.B}} {
+		if f.v != 0 {
+			sr.setAttr(f.name, strconv.Itoa(f.v))
+		} else {
+			sr.delAttr(f.name)
+		}
+	}
+	return nil
+}
+
+var orderBlipFill = []string{"blip", "srcRect", "tile", "stretch", "extLst"}
+
+// patchPicture writes the alt text, the crop and the image of a picture the file has.
+func (pc *patchCtx) patchPicture(el *node, id int, o, n *Picture) error {
+	if n.Alt != o.Alt {
+		if c := cNvPrOf(el); c != nil {
+			c.setAttr("descr", cleanText(n.Alt))
+		}
+	}
+	bf := el.child(nsP, "blipFill")
+	if bf != nil && !same(o.Crop, n.Crop) {
+		if err := setCrop(bf, n.Crop); err != nil {
+			return err
+		}
+	}
+	rid := ""
+	switch {
+	case n.Media != nil:
+		var err error
+		if rid, err = pc.addMedia(n.Media); err != nil {
+			return err
+		}
+	case n.RID != "" && n.RID != o.RID:
+		var err error
+		if rid, err = pc.imageRel(id, n.RID); err != nil {
+			return err
+		}
+	}
+	if rid == "" {
+		return nil
+	}
+	blip := bf.child(nsA, "blip")
+	if blip == nil {
+		return invalidf("picture %d has no image to replace", id)
+	}
+	old := blip.rattr("embed")
+	replaced := false
+	for i, a := range blip.attrs {
+		if a.local == "embed" && a.prefix != "" && a.prefix != "xmlns" {
+			blip.attrs[i].value = rid
+			replaced = true
+		}
+	}
+	if !replaced {
+		blip.attrs = append(blip.attrs, attr{prefix: "r", local: "embed", value: rid})
+	}
+	if old != "" && old != rid {
+		pc.replaced = append(pc.replaced, old)
+	}
+	return nil
+}
+
+// imageRel returns the id of an image relationship of the slide for rid: the slide's own, or one that a
+// change of picture removed earlier in the session (the frontend's undo), restored with its image
+// part from the grave.
+func (pc *patchCtx) imageRel(id int, rid string) (string, error) {
+	if nid, ok, err := pc.restoreRel(rid, false, "image"); err != nil || ok {
+		return nid, err
+	}
+	return "", invalidf("picture %d: the slide has no image relationship %q", id, rid)
+}
+
+// restoreRel returns the id of a relationship of the slide for rid whose kind is one of kinds: the
+// slide's own, or one that a save removed earlier in the session (a deleted media, chart or picture, or
+// a changed picture), restored with its part from the grave (the frontend's undo). With sameID the
+// restored relationship must have the id it had (an opaque shape's XML names it).
+func (pc *patchCtx) restoreRel(rid string, sameID bool, kinds ...string) (string, bool, error) {
+	isKind := func(t string) bool {
+		for _, k := range kinds {
+			if relKind(t) == k {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range pc.rels {
+		if r.ID == rid && isKind(r.Type) && !strings.EqualFold(r.TargetMode, "External") {
+			return rid, true, nil
+		}
+	}
+	if pc.s == nil {
+		return "", false, nil
+	}
+	old, ok := pc.s.d.grave.rels[strings.ToLower(pc.part)][rid]
+	if !ok || !isKind(old.Type) || pc.s.stageHasRel(pc.part, rid) {
+		return "", false, nil
+	}
+	abs, ok := opc.ResolveTarget(pc.part, old)
+	if !ok {
+		return "", false, nil
+	}
+	taken := false
+	for _, r := range pc.rels {
+		if r.ID == rid {
+			taken = true
+		}
+	}
+	if taken && sameID {
+		return "", false, nil
+	}
+	name, err := pc.s.restorePart(abs)
+	if err != nil {
+		return "", false, err
+	}
+	if !pc.pkg.Has(name) {
+		return "", false, nil
+	}
+	newID := rid
+	if taken {
+		newID = pc.addRel(old.Type, relPath(pc.part, name))
+	} else {
+		pc.rels = append(pc.rels, opc.Relationship{ID: rid, Type: old.Type, Target: relPath(pc.part, name)})
+		pc.relsDirty = true
+	}
+	pc.s.stage.relsBack = append(pc.s.stage.relsBack, leftRel{part: pc.part, rel: old})
+	return newID, true, nil
+}
+
+// orphanKinds are the relationship kinds of embedded files (media, pictures, charts and their
+// workbooks) that a save removes from a slide when its last shape went; the parts go with them, into
+// the grave of the session for the frontend's undo.
+var orphanKinds = map[string]bool{"image": true, "video": true, "audio": true, "media": true, "chart": true, "package": true}
+
+// dropNewOrphans removes the relationships of embedded files that no element of the slide uses any more
+// because of this save (before was the set of unused ones the file already had: they stay as they are).
+func (pc *patchCtx) dropNewOrphans(before map[string]bool) {
+	ns := map[string]string{"r": nsR}
+	for _, a := range pc.root.attrs {
+		if a.prefix == "xmlns" {
+			ns[a.local] = a.value
+		}
+	}
+	used := map[string]bool{}
+	for _, id := range relIDs(pc.root, ns, nil) {
+		used[id] = true
+	}
+	kept := pc.rels[:0:0]
+	for _, r := range pc.rels {
+		if orphanKinds[relKind(r.Type)] && !used[r.ID] && !before[r.ID] && !strings.EqualFold(r.TargetMode, "External") {
+			if pc.s != nil {
+				pc.s.stage.relsLeft = append(pc.s.stage.relsLeft, leftRel{part: pc.part, rel: r})
+			}
+			pc.relsDirty = true
+			continue
+		}
+		kept = append(kept, r)
+	}
+	pc.rels = kept
+}
+
+// dropReplacedImages removes the image relationships that a changed picture left and no element
+// uses any more, so that the old image does not stay in the file.
+func (pc *patchCtx) dropReplacedImages() {
+	if len(pc.replaced) == 0 {
+		return
+	}
+	ns := map[string]string{"r": nsR}
+	for _, a := range pc.root.attrs {
+		if a.prefix == "xmlns" {
+			ns[a.local] = a.value
+		}
+	}
+	used := map[string]bool{}
+	for _, id := range relIDs(pc.root, ns, nil) {
+		used[id] = true
+	}
+	for _, rid := range pc.replaced {
+		if used[rid] {
+			continue
+		}
+		for i, r := range pc.rels {
+			if r.ID == rid && relKind(r.Type) == "image" {
+				if pc.s != nil {
+					pc.s.stage.relsLeft = append(pc.s.stage.relsLeft, leftRel{part: pc.part, rel: r})
+				}
+				pc.rels = append(pc.rels[:i:i], pc.rels[i+1:]...)
+				pc.relsDirty = true
+				break
+			}
+		}
+	}
+	pc.replaced = nil
 }
 
 // addMedia stores a new image and returns the relationship id.

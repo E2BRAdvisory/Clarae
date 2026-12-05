@@ -36,6 +36,12 @@ type saver struct {
 	relsDirty bool
 	cloned    int
 	stage     *graveStage
+	cmt       *commentState // comment authors and ids, loaded when a slide's comments change
+	added     int64         // bytes of media files this save embeds (the size limit of the presentation)
+
+	newLayouts  map[string]string // model id of a layout this save creates or restores -> its part
+	layoutParts map[string]bool   // the parts of those layouts
+	sldIDs      map[int64]bool    // the p:sldMasterId and p:sldLayoutId values of the file, loaded when a layout is added
 }
 
 // Save writes the presentation described by nw and returns its bytes and the id of each slide in the
@@ -103,9 +109,12 @@ func (d *Doc) save(nw Deck) ([]byte, Deck, error) {
 		return nil, Deck{}, err
 	}
 	r.defaults = m0.th.readLstStyle(pres.root.child(nsP, "defaultTextStyle"))
-	s := &saver{d: d, pkg: pkg, r: r, pres: pres, stage: newStage()}
+	s := &saver{d: d, pkg: pkg, r: r, pres: pres, stage: newStage(), newLayouts: map[string]string{}, layoutParts: map[string]bool{}}
 	before := reachable(pkg)
 	if err := s.apply(nw); err != nil {
+		return nil, Deck{}, err
+	}
+	if err := s.flushComments(); err != nil {
 		return nil, Deck{}, err
 	}
 	after := reachable(pkg)
@@ -173,6 +182,9 @@ type finalSlide struct {
 }
 
 func (s *saver) apply(nw Deck) error {
+	if err := s.applyMasters(nw); err != nil {
+		return err
+	}
 	pres := s.pres
 	byID := map[string]int{}
 	for i, ref := range pres.slides {
@@ -203,7 +215,7 @@ func (s *saver) apply(nw Deck) error {
 				changedList = true
 			}
 			if sl.hash() != s.d.ld.hashes[sl.ID] {
-				if err := s.editSlide(ref.part, sl); err != nil {
+				if err := s.editSlide(ref.part, ref.id, sl); err != nil {
 					return err
 				}
 			}
@@ -243,7 +255,7 @@ func (s *saver) apply(nw Deck) error {
 		n.attrs = append(n.attrs, attr{prefix: "r", local: "id", value: rid})
 		pres.root.ensureNS("r", nsR)
 		final = append(final, finalSlide{node: n, sldID: sldNo, old: -1, part: part})
-		if err := s.editSlide(part, sl); err != nil {
+		if err := s.editSlide(part, sldNo, sl); err != nil {
 			return err
 		}
 	}
@@ -559,8 +571,17 @@ func (s *saver) newSlide(sl Slide) (string, error) {
 	return part, nil
 }
 
+// resolveLayout maps the model id of a layout this save creates to its part.
+func (s *saver) resolveLayout(id string) string {
+	if p, ok := s.newLayouts[id]; ok {
+		return p
+	}
+	return id
+}
+
 func (s *saver) layout(id string) (*layoutData, error) {
-	if !s.d.ld.parts[id] || !strings.Contains(strings.ToLower(id), "slidelayout") {
+	id = s.resolveLayout(id)
+	if (!s.d.ld.parts[id] && !s.layoutParts[id]) || !strings.Contains(strings.ToLower(id), "slidelayout") {
 		return nil, invalidf("unknown layout %q", id)
 	}
 	return s.r.layout(id)
@@ -630,6 +651,9 @@ func (s *saver) clonePart(src, dst string, memo map[string]string) error {
 			continue
 		}
 		nt, done := memo[strings.ToLower(t)]
+		if !done && relKind(rl.Type) == "comments" {
+			continue // a copy starts without comments: their markers name the original slide (see editComments)
+		}
 		if !done && sharedKind(relKind(rl.Type)) {
 			out = append(out, rl)
 			continue
@@ -648,13 +672,14 @@ func (s *saver) clonePart(src, dst string, memo map[string]string) error {
 }
 
 // editSlide applies nw to the slide part: layout, visibility, background, shapes, notes.
-func (s *saver) editSlide(part string, nw Slide) error {
+func (s *saver) editSlide(part string, sldID int64, nw Slide) error {
 	sd, err := s.r.slideDOM(part)
 	if err != nil {
 		return err
 	}
 	orig := s.r.slideModel(sd, "")
-	pc := &patchCtx{th: sd.layout.master.th, pkg: s.pkg, part: part, root: sd.root, rels: sd.rels, used: map[int]bool{}}
+	nw.LayoutID = s.resolveLayout(nw.LayoutID)
+	pc := &patchCtx{th: sd.layout.master.th, pkg: s.pkg, part: part, root: sd.root, rels: sd.rels, used: map[int]bool{}, s: s}
 	for _, id := range sd.ids {
 		pc.used[id] = true
 		if id > pc.nextID {
@@ -662,7 +687,14 @@ func (s *saver) editSlide(part string, nw Slide) error {
 		}
 	}
 	pc.orphans = orphanRels(sd.root, sd.rels)
+	orphansBefore := map[string]bool{}
+	for k, v := range pc.orphans {
+		orphansBefore[k] = v
+	}
 	writeIDs(sd.ids)
+	pc.indexShapes(sd.tree, sd.ids, orig.Shapes, 0)
+	idsBefore := cNvPrIDs(sd.tree)
+	layout := sd.layout
 	if len(nw.Shapes) == 0 && len(orig.Shapes) == 0 && nw.DuplicateOf == "" {
 		nw.Shapes = placeholdersOf(sd.layout)
 	}
@@ -681,6 +713,8 @@ func (s *saver) editSlide(part string, nw Slide) error {
 				break
 			}
 		}
+		remapPlaceholders(sd.tree, l)
+		layout = l
 	}
 	if nw.Hidden != orig.Hidden {
 		if nw.Hidden {
@@ -689,25 +723,25 @@ func (s *saver) editSlide(part string, nw Slide) error {
 			sd.root.delAttr("show")
 		}
 	}
-	if !same(orig.Background, nw.Background) {
-		cSld := sd.root.child(nsP, "cSld")
-		var bg *node
-		if nw.Background != nil && nw.Background.Type != "other" {
-			fn, err := pc.fillNode(nw.Background)
-			if err != nil {
-				return err
-			}
-			if fn != nil {
-				bg = newElem("p", "bg").add(newElem("p", "bgPr").add(fn, newElem("a", "effectLst")))
-			}
-		}
-		if nw.Background == nil || bg != nil {
-			cSld.setChild(bg, []string{"bg"}, orderCSld)
-		}
-	}
-	if err := pc.patchShapes(sd.tree, sd.ids, orig.Shapes, nw.Shapes); err != nil {
+	if err := pc.patchBackground(sd.root.child(nsP, "cSld"), orig.Background, nw.Background); err != nil {
 		return err
 	}
+	if err := pc.patchShapes(sd.tree, 0, nw.Shapes); err != nil {
+		return err
+	}
+	if gone := goneIDs(idsBefore, cNvPrIDs(sd.tree)); len(gone) > 0 {
+		dropTimingFor(sd.root, gone) // the animations of the shapes this save deleted
+	}
+	if nw.Reset {
+		resetPlaceholders(sd.tree, layout)
+	}
+	if nw.Comments != nil && !same(orig.Comments, nw.Comments) {
+		if err := s.editComments(pc, sd, sldID, orig.Comments, nw.Comments); err != nil {
+			return err
+		}
+	}
+	pc.dropReplacedImages()
+	pc.dropNewOrphans(orphansBefore)
 	for _, p := range []string{"a", "p", "r"} {
 		sd.root.ensureNS(p, prefixSpace[p])
 	}
@@ -741,7 +775,7 @@ func orphanRels(root *node, rels []opc.Relationship) map[string]bool {
 	out := map[string]bool{}
 	for _, rl := range rels {
 		switch relKind(rl.Type) {
-		case relSlideLayout, "notesSlide", "slide", "hyperlink":
+		case relSlideLayout, "notesSlide", "slide", "hyperlink", "comments":
 			continue
 		}
 		if !used[rl.ID] && !strings.EqualFold(rl.TargetMode, "External") {

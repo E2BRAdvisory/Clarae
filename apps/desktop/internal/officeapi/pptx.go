@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"clarae/apps/desktop/internal/office/pptx"
+	"clarae/apps/desktop/internal/office/session"
 )
 
 // maxPptxJSON bounds the deck JSON a save accepts (ADR-0074 section 12).
@@ -64,24 +65,22 @@ func (a *PptxAPI) OpenPptx(data string) (PptxOpenResult, error) {
 }
 
 func (a *PptxAPI) doc(token string) (*pptx.Doc, error) {
-	s, err := a.o.Sessions().Get(token)
-	if err != nil {
-		return nil, err
-	}
-	d, ok := s.(*pptx.Doc)
-	if !ok {
-		return nil, fmt.Errorf("invalid: the session %s is a %s, not a presentation", token, s.Kind())
-	}
-	return d, nil
+	return sessionAs[*pptx.Doc](a.o.Sessions(), token, func(s session.Session) error {
+		return fmt.Errorf("invalid: the session %s is a %s, not a presentation", token, s.Kind())
+	})
 }
 
 // SavePptx writes the deck (JSON of the model) over the file the session was opened from and returns
-// the new file. It fails with "read-only:" for a protected presentation.
+// the new file. It fails with "read-only:" for a protected presentation. Besides the slides it writes
+// what the model changes of the masters and layouts (ADR-0087: tree, background, text styles, layout
+// list) and the media shapes (ADR-0086: a shape of kind "media" with media.new embeds a file).
 func (a *PptxAPI) SavePptx(token, deckJSON string) (PptxSaveResult, error) {
-	d, err := a.doc(token)
-	if err != nil {
-		return PptxSaveResult{}, err
-	}
+	return withSession(a.doc, token, func(d *pptx.Doc) (PptxSaveResult, error) {
+		return a.save(d, deckJSON)
+	})
+}
+
+func (a *PptxAPI) save(d *pptx.Doc, deckJSON string) (PptxSaveResult, error) {
 	if len(deckJSON) > maxPptxJSON {
 		return PptxSaveResult{}, fmt.Errorf("too-large: the deck is %d bytes (limit %d)", len(deckJSON), maxPptxJSON)
 	}
@@ -100,17 +99,61 @@ func (a *PptxAPI) SavePptx(token, deckJSON string) (PptxSaveResult, error) {
 	return PptxSaveResult{Data: base64.StdEncoding.EncodeToString(out), SlideIDs: ids, Deck: saved}, nil
 }
 
-// ReadMedia returns an image of a slide (or of a layout or master, by its part name) by relationship id.
+// ReadMedia returns an image of a slide (or of a layout or master, by its part name) by relationship id,
+// or the file of an embedded video or audio of a slide (the rId, embedRId or posterRId of a shape's
+// media; up to 32 MiB, ADR-0086). The response is the same for images.
 func (a *PptxAPI) ReadMedia(token, slideID, rID string) (PptxMedia, error) {
-	d, err := a.doc(token)
+	return withSession(a.doc, token, func(d *pptx.Doc) (PptxMedia, error) {
+		b, ct, err := d.ReadMedia(slideID, rID)
+		if err != nil {
+			return PptxMedia{}, err
+		}
+		return PptxMedia{Data: base64.StdEncoding.EncodeToString(b), ContentType: ct}, nil
+	})
+}
+
+// PptxThemeResult is the file after a theme change (base64) and the deck read back from it. The
+// frontend saves first, then calls the theme operation and adopts Deck: the slides' resolved colors
+// change with the theme, and edits not saved before the call are not carried over.
+type PptxThemeResult struct {
+	Data string    `json:"data"`
+	Deck pptx.Deck `json:"deck"`
+}
+
+// PptxThemes lists the built-in themes ApplyPptxTheme accepts (no session needed).
+func (a *PptxAPI) PptxThemes() []pptx.ThemePreset { return pptx.ThemePresets() }
+
+func themeResult(out []byte, dk pptx.Deck, err error) (PptxThemeResult, error) {
 	if err != nil {
-		return PptxMedia{}, err
+		return PptxThemeResult{}, err
 	}
-	b, ct, err := d.ReadMedia(slideID, rID)
-	if err != nil {
-		return PptxMedia{}, err
-	}
-	return PptxMedia{Data: base64.StdEncoding.EncodeToString(b), ContentType: ct}, nil
+	return PptxThemeResult{Data: base64.StdEncoding.EncodeToString(out), Deck: dk}, nil
+}
+
+// ApplyPptxTheme gives the presentation the colors, fonts and names of a built-in theme (an id of
+// PptxThemes) by changing the theme part of every slide master of the file.
+func (a *PptxAPI) ApplyPptxTheme(token, themeID string) (PptxThemeResult, error) {
+	return withSession(a.doc, token, func(d *pptx.Doc) (PptxThemeResult, error) {
+		out, dk, err := d.ApplyTheme(themeID)
+		return themeResult(out, dk, err)
+	})
+}
+
+// SetPptxThemeColors changes named colors of the theme color scheme (dk1, lt1, dk2, lt2,
+// accent1...accent6, hlink, folHlink; "#RRGGBB"); the others stay.
+func (a *PptxAPI) SetPptxThemeColors(token string, colors map[string]string) (PptxThemeResult, error) {
+	return withSession(a.doc, token, func(d *pptx.Doc) (PptxThemeResult, error) {
+		out, dk, err := d.SetThemeColors(colors)
+		return themeResult(out, dk, err)
+	})
+}
+
+// SetPptxThemeFonts changes the heading (major) and body (minor) typeface of the theme; an empty one stays.
+func (a *PptxAPI) SetPptxThemeFonts(token, major, minor string) (PptxThemeResult, error) {
+	return withSession(a.doc, token, func(d *pptx.Doc) (PptxThemeResult, error) {
+		out, dk, err := d.SetThemeFonts(major, minor)
+		return themeResult(out, dk, err)
+	})
 }
 
 // ClosePptx ends the session.

@@ -45,6 +45,9 @@ func (pc *patchCtx) patchCell(tc *node, o, n TableCell) error {
 	setSpan(tc, "rowSpan", n.RowSpan)
 	setFlagAttr(tc, "hMerge", n.HMerge)
 	setFlagAttr(tc, "vMerge", n.VMerge)
+	if err := pc.setCellPr(tc, o, n); err != nil {
+		return err
+	}
 	tx := tc.child(nsA, "txBody")
 	if tx == nil {
 		tx = newTxBody("a")
@@ -55,6 +58,42 @@ func (pc *patchCtx) patchCell(tc *node, o, n TableCell) error {
 		ot = *tb
 	}
 	return pc.patchBody(tx, ot, n.Text)
+}
+
+func border(b *CellBorders, name string) *Line {
+	if b == nil {
+		return nil
+	}
+	return *b.slot(name)
+}
+
+var orderTc = []string{"txBody", "tcPr", "extLst"}
+
+// setCellPr writes the fill and the borders of a cell (a:tcPr), what differs from o.
+func (pc *patchCtx) setCellPr(tc *node, o, n TableCell) error {
+	pr := tc.child(nsA, "tcPr")
+	get := func() *node {
+		if pr == nil {
+			pr = newElem("a", "tcPr")
+			tc.insertOrdered(pr, orderTc)
+		}
+		return pr
+	}
+	if !same(o.Fill, n.Fill) && (pr != nil || n.Fill != nil) {
+		if err := pc.setFillIn(get(), orderTcPr, o.Fill, n.Fill); err != nil {
+			return err
+		}
+	}
+	for _, name := range cellBorderNames {
+		ol, nl := border(o.Borders, name), border(n.Borders, name)
+		if same(ol, nl) || (pr == nil && nl == nil) {
+			continue
+		}
+		if err := pc.setLineIn(get(), name, orderTcPr, ol, nl); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (pc *patchCtx) patchTable(el *node, o, n Table) error {
@@ -106,11 +145,7 @@ func (pc *patchCtx) patchTable(el *node, o, n Table) error {
 			// a new row starts empty: read what the clone holds as its original
 			or = TableRow{H: 0}
 			for _, tc := range tr.childrenNamed(nsA, "tc") {
-				c := TableCell{}
-				if tb := pc.th.readTextBody(tc.child(nsA, "txBody")); tb != nil {
-					c.Text = *tb
-				}
-				or.Cells = append(or.Cells, c)
+				or.Cells = append(or.Cells, pc.th.readCell(tc))
 			}
 		}
 		if nr.H != or.H || i >= len(rows) {
@@ -131,9 +166,7 @@ func (pc *patchCtx) patchTable(el *node, o, n Table) error {
 				}
 			} else {
 				tc = tcs[len(tcs)-1].clone()
-				if tb := pc.th.readTextBody(tc.child(nsA, "txBody")); tb != nil {
-					oc.Text = *tb
-				}
+				oc = pc.th.readCell(tc)
 			}
 			if err := pc.patchCell(tc, oc, nc); err != nil {
 				return err

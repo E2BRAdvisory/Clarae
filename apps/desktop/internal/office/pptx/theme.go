@@ -12,6 +12,7 @@ type theme struct {
 	colors map[string]string // dk1, lt1, accent1... -> "#RRGGBB"
 	major  string
 	minor  string
+	name   string            // a:theme name
 	clrMap map[string]string // bg1 -> lt1...
 }
 
@@ -20,6 +21,7 @@ func parseTheme(root *node) *theme {
 	if root == nil {
 		return t
 	}
+	t.name = root.attrOr("name", "")
 	te := root.child(nsA, "themeElements")
 	if cs := te.child(nsA, "clrScheme"); cs != nil {
 		for _, k := range cs.elems() {
@@ -116,6 +118,14 @@ func (t *theme) readColor(parent *node) *Color {
 		}
 		if col.Hex != "" {
 			col.Hex = applyMods(col.Hex, c)
+		}
+		for _, m := range c.elems() {
+			if m.space == nsA && m.local == "alpha" {
+				if v, err := strconv.Atoi(m.attrOr("val", "")); err == nil && v >= 0 && v <= 100000 {
+					col.Alpha = &v
+				}
+				break
+			}
 		}
 		return &col
 	}

@@ -28,13 +28,14 @@ type graveSlide struct {
 // grave is what a session keeps, for its whole life, of what saves dropped: the frontend's undo can
 // bring a deleted slide back with the id it had (ADR-0077). Guarded by Doc.mu.
 type grave struct {
-	parts  map[string]*gravePart // lower-case part name
-	slides map[string]graveSlide // slide id
+	parts  map[string]*gravePart                  // lower-case part name
+	slides map[string]graveSlide                  // slide id
+	rels   map[string]map[string]opc.Relationship // lower-case slide part -> relationship id -> image relationship a changed picture left
 	bytes  int64
 }
 
 func newGrave() *grave {
-	return &grave{parts: map[string]*gravePart{}, slides: map[string]graveSlide{}}
+	return &grave{parts: map[string]*gravePart{}, slides: map[string]graveSlide{}, rels: map[string]map[string]opc.Relationship{}}
 }
 
 // graveStage is what one save changes in the grave, applied only when the save succeeds.
@@ -46,6 +47,14 @@ type graveStage struct {
 	dropRels map[string]map[string]bool
 	captured []*gravePart // parts this save drops
 	capBytes int64
+	relsLeft []leftRel // image relationships this save removes from slides
+	relsBack []leftRel // ... and the ones it restores
+}
+
+// leftRel is an image relationship of a slide part.
+type leftRel struct {
+	part string
+	rel  opc.Relationship
 }
 
 type slideDrop struct {
@@ -136,6 +145,16 @@ func (s *saver) restorePart(name string) (string, error) {
 	return dst, fromOPC(s.pkg.SetRels(dst, out))
 }
 
+// stageHasRel tells whether this save already restored the relationship (it is not restored twice).
+func (s *saver) stageHasRel(part, rid string) bool {
+	for _, l := range s.stage.relsBack {
+		if l.part == part && l.rel.ID == rid {
+			return true
+		}
+	}
+	return false
+}
+
 // captureGone keeps the parts the save is about to delete.
 func (s *saver) captureGone(gone []string, names map[string]string) {
 	for _, key := range gone {
@@ -163,6 +182,16 @@ func (g *grave) commit(st *graveStage) {
 	}
 	for id := range st.slides {
 		delete(g.slides, id)
+	}
+	for _, l := range st.relsLeft {
+		k := strings.ToLower(l.part)
+		if g.rels[k] == nil {
+			g.rels[k] = map[string]opc.Relationship{}
+		}
+		g.rels[k][l.rel.ID] = l.rel
+	}
+	for _, l := range st.relsBack {
+		delete(g.rels[strings.ToLower(l.part)], l.rel.ID)
 	}
 	for _, gp := range st.captured {
 		g.parts[strings.ToLower(gp.name)] = gp

@@ -42,7 +42,7 @@ func TestInheritance(t *testing.T) {
 		t.Fatalf("slides %d layouts %d", len(dk.Slides), len(dk.Masters[0].Layouts))
 	}
 	s := dk.Slides[1]
-	if s.LayoutID != "ppt/slideLayouts/slideLayout2.xml" || s.Info == nil || !s.Info.Transition || !s.Info.Animations {
+	if s.LayoutID != "ppt/slideLayouts/slideLayout2.xml" || s.Info == nil || s.Info.Transition == nil || !s.Info.Animations {
 		t.Fatalf("slide: %+v %+v", s.LayoutID, s.Info)
 	}
 	title := findShape(t, s, 2)
@@ -69,14 +69,14 @@ func TestInheritance(t *testing.T) {
 		t.Fatalf("paragraph: %+v", body.Text.Paragraphs[1])
 	}
 	// kinds
-	want := map[int]string{2: KindPlaceholder, 3: KindPlaceholder, 4: KindTextbox, 5: KindShape, 6: KindPicture, 7: KindTable, 8: KindGroup, 9: KindOpaque, 10: KindOpaque, 11: KindOpaque, 12: KindOpaque, 13: KindShape}
+	want := map[int]string{2: KindPlaceholder, 3: KindPlaceholder, 4: KindTextbox, 5: KindShape, 6: KindPicture, 7: KindTable, 8: KindGroup, 9: KindChart, 10: KindOpaque, 11: KindOpaque, 12: KindOpaque, 13: KindShape}
 	for id, k := range want {
 		if got := findShape(t, s, id).Kind; got != k {
 			t.Errorf("shape %d: kind %s, want %s", id, got, k)
 		}
 	}
-	if o := findShape(t, s, 9).Opaque; o.Label != "chart" || !strings.Contains(o.Raw, "c:chart") || !strings.Contains(o.Raw, "xmlns:c=") {
-		t.Errorf("chart opaque: %+v", o)
+	if c := findShape(t, s, 9).Chart; c == nil || c.RID != "rId4" || c.Kind != "column" || findShape(t, s, 9).Opaque != nil {
+		t.Errorf("chart: %+v", c)
 	}
 	if findShape(t, s, 12).Opaque.Label != "custom-geometry" || findShape(t, s, 11).Opaque.Label != "alternate-content" {
 		t.Error("opaque labels")
@@ -379,7 +379,7 @@ func TestDuplicateSlide(t *testing.T) {
 	if findShape(t, cp, 4).Text.Paragraphs[0].Runs[0].Text != "Copy" || findShape(t, re.Slides[1], 4).Text.Paragraphs[0].Runs[0].Text == "Copy" {
 		t.Error("edit leaked")
 	}
-	if cp.Info == nil || !cp.Info.Transition || !cp.Info.Animations || len(cp.Notes) != 2 {
+	if cp.Info == nil || cp.Info.Transition == nil || !cp.Info.Animations || len(cp.Notes) != 2 {
 		t.Errorf("copy lost transition, timing or notes: %+v", cp.Info)
 	}
 	cf := f.str("ppt/slides/_rels/slide4.xml.rels")
@@ -553,7 +553,9 @@ func TestSaveRejectsBadModels(t *testing.T) {
 			d.Slides[2].Shapes = append(d.Slides[2].Shapes, Shape{ID: 50, Kind: KindPicture, Picture: &Picture{Media: &NewMedia{ContentType: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("GIF89a"))}}})
 		},
 		"opaque with relationships": func(d *Deck) {
-			d.Slides[2].Shapes = append(d.Slides[2].Shapes, findShape(t, d.Slides[1], 9).clone())
+			c := findShape(t, d.Slides[1], 9).clone()
+			c.Chart.Table = nil
+			d.Slides[2].Shapes = append(d.Slides[2].Shapes, c)
 		},
 		"unknown kind": func(d *Deck) { d.Slides[2].Shapes = append(d.Slides[2].Shapes, Shape{ID: 60, Kind: "nope"}) },
 	}

@@ -229,6 +229,7 @@ type reader struct {
 	masters  map[string]*masterData
 	layouts  map[string]*layoutData
 	defaults [9]TextLevel
+	auth     *authorSet // the comment authors, read once
 }
 
 func (r *reader) parse(part string) (*node, error) {
@@ -384,6 +385,8 @@ func (r *reader) layoutModel(l *layoutData) Layout {
 	cSld := l.root.child(nsP, "cSld")
 	lm.Background = m.th.background(cSld)
 	lm.Shapes = r.staticShapes(l.root, m.th)
+	lm.Tree = r.partTree(l.root, m.th)
+	lm.ReadOnly = capitalReason(partReadOnly(l.root))
 	rc := r.resCtx(l)
 	for _, sp := range l.phs {
 		ph := phOf(sp)
@@ -414,6 +417,7 @@ func (r *reader) layoutModel(l *layoutData) Layout {
 
 // slideDOM is a slide part read for a model and kept for a patch.
 type slideDOM struct {
+	part     string
 	root     *node
 	tree     *node
 	ids      map[*node]int
@@ -421,6 +425,10 @@ type slideDOM struct {
 	layout   *layoutData
 	notes    string // notes slide part, "" if none
 	notesDOM *node
+	// comments are the comments parts the slide points to; commentsTrunc is set when the model holds
+	// fewer comments than the file (maxComments), so that they are not rewritten.
+	comments      []commentPart
+	commentsTrunc bool
 }
 
 func (r *reader) slideDOM(part string) (*slideDOM, error) {
@@ -447,7 +455,8 @@ func (r *reader) slideDOM(part string) (*slideDOM, error) {
 	if err != nil {
 		return nil, err
 	}
-	sd := &slideDOM{root: root, tree: tree, ids: assignIDs(tree), rels: rels, layout: l}
+	sd := &slideDOM{part: part, root: root, tree: tree, ids: assignIDs(tree), rels: rels, layout: l}
+	r.loadComments(part, rels, sd)
 	if np, ok := relTarget(r.pkg, part, rels, relNotesSlide); ok {
 		sd.notes = np
 		if sd.notesDOM, err = r.parse(np); err != nil {
@@ -474,11 +483,13 @@ func notesBody(root *node) *node {
 func (r *reader) slideModel(sd *slideDOM, id string) Slide {
 	th := sd.layout.master.th
 	s := Slide{ID: id, LayoutID: sd.layout.part, Shapes: []Shape{}, Notes: []string{}}
+	s.Comments = r.slideComments(sd)
 	if sh, ok := sd.root.attr("show"); ok && (sh == "0" || sh == "false") {
 		s.Hidden = true
 	}
 	s.Background = th.background(sd.root.child(nsP, "cSld"))
-	sr := &shapeReader{rc: r.resCtx(sd.layout), th: th, ids: sd.ids, root: sd.root}
+	sr := &shapeReader{rc: r.resCtx(sd.layout), th: th, ids: sd.ids, root: sd.root,
+		med: &mediaEnv{pkg: r.pkg, part: sd.part, rels: sd.rels, tm: sd.root.child(nsP, "timing")}}
 	s.Shapes = sr.shapes(sd.tree, 0)
 	if sd.notesDOM != nil {
 		if body := notesBody(sd.notesDOM); body != nil {
@@ -487,27 +498,14 @@ func (r *reader) slideModel(sd *slideDOM, id string) Slide {
 			}
 		}
 	}
-	info := &SlideInfo{Transition: hasTransition(sd.root), Animations: sd.root.child(nsP, "timing") != nil}
-	if info.Transition || info.Animations {
+	info := &SlideInfo{Transition: readTransition(sd.root), Animations: sd.root.child(nsP, "timing") != nil}
+	if info.Animations {
+		info.Builds = readBuilds(sd.root)
+	}
+	if info.Transition != nil || info.Animations {
 		s.Info = info
 	}
 	return s
-}
-
-func hasTransition(root *node) bool {
-	if root.child(nsP, "transition") != nil {
-		return true
-	}
-	for _, k := range root.childrenNamed(nsMC, "AlternateContent") {
-		for _, c := range k.elems() {
-			for _, t := range c.elems() {
-				if t.local == "transition" {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func load(data []byte) (*opc.Package, *loaded, error) {
@@ -540,7 +538,41 @@ func load(data []byte) (*opc.Package, *loaded, error) {
 		}
 		if i == 0 {
 			r.defaults = m.th.readLstStyle(pres.root.child(nsP, "defaultTextStyle"))
-			deck.Theme = Theme{MajorFont: m.th.major, MinorFont: m.th.minor, Colors: m.th.colors}
+			deck.Theme = Theme{Name: m.th.name, MajorFont: m.th.major, MinorFont: m.th.minor, Colors: m.th.colors}
+			deck.Theme.Preset = presetOf(deck.Theme)
+		}
+	}
+	if len(pres.masterParts) > maxMasters {
+		return nil, nil, tooLargef("more than %d slide masters", maxMasters)
+	}
+	// every p:sldMasterId and p:sldLayoutId of the file: they must be unique unsigned 32-bit values
+	idCount := map[int64]int{}
+	for _, e := range pres.root.child(nsP, "sldMasterIdLst").childrenNamed(nsP, "sldMasterId") {
+		if id, ok := intAttr(e, "id"); ok {
+			idCount[id]++
+		}
+	}
+	layoutIDs := map[string][]int64{}
+	nLayouts := 0
+	for _, mp := range pres.masterParts {
+		m := r.masters[mp]
+		for _, e := range m.root.child(nsP, "sldLayoutIdLst").childrenNamed(nsP, "sldLayoutId") {
+			nLayouts++
+			id, ok := intAttr(e, "id")
+			if !ok {
+				id = -1
+			}
+			layoutIDs[mp] = append(layoutIDs[mp], id)
+			idCount[id]++
+		}
+	}
+	if nLayouts > maxLayoutsDeck {
+		return nil, nil, tooLargef("more than %d slide layouts", maxLayoutsDeck)
+	}
+	masterIDs := map[string]int64{}
+	for i, e := range pres.root.child(nsP, "sldMasterIdLst").childrenNamed(nsP, "sldMasterId") {
+		if i < len(pres.masterParts) {
+			masterIDs[pres.masterParts[i]], _ = intAttr(e, "id")
 		}
 	}
 	for _, mp := range pres.masterParts {
@@ -548,13 +580,24 @@ func load(data []byte) (*opc.Package, *loaded, error) {
 		mm := Master{ID: mp, Layouts: []Layout{}}
 		mm.Background = m.th.background(m.root.child(nsP, "cSld"))
 		mm.Shapes = r.staticShapes(m.root, m.th)
+		mm.Tree = r.partTree(m.root, m.th)
+		mm.TextStyles = &TextStyles{Title: m.title, Body: m.body, Other: m.other}
+		reason := partReadOnly(m.root)
+		if reason == "" {
+			reason = masterIDProblem(append([]int64{masterIDs[mp]}, layoutIDs[mp]...), idCount)
+		}
+		mm.ReadOnly = capitalReason(reason)
 		ld.parts[mp] = true
 		for _, lp := range m.layout {
 			l, err := r.layout(lp)
 			if err != nil {
 				return nil, nil, err
 			}
-			mm.Layouts = append(mm.Layouts, r.layoutModel(l))
+			lm := r.layoutModel(l)
+			if mm.ReadOnly != "" && lm.ReadOnly == "" {
+				lm.ReadOnly = mm.ReadOnly
+			}
+			mm.Layouts = append(mm.Layouts, lm)
 			ld.parts[lp] = true
 		}
 		deck.Masters = append(deck.Masters, mm)
@@ -579,6 +622,14 @@ func load(data []byte) (*opc.Package, *loaded, error) {
 	return pkg, ld, nil
 }
 
+// capitalReason turns the reason of partReadOnly into a sentence ("" stays "").
+func capitalReason(r string) string {
+	if r == "" {
+		return ""
+	}
+	return strings.ToUpper(r[:1]) + r[1:]
+}
+
 // protection tells why a presentation must not be saved by this engine: a modify password
 // (p:modifyVerifier) or a digital signature that an edit would break.
 func protection(pkg *opc.Package, pres *presInfo) (bool, string) {
@@ -601,7 +652,8 @@ func protection(pkg *opc.Package, pres *presInfo) (bool, string) {
 }
 
 // ReadMedia returns the bytes and content type of an image of a slide, layout or master (partID is
-// a slide id or the part name of a layout or master) by its relationship id.
+// a slide id or the part name of a layout or master) by its relationship id, or of the file of a
+// video or audio of a slide (the rId of a Media: RID, EmbedRID; ADR-0086).
 func (d *Doc) ReadMedia(partID, rID string) ([]byte, string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -628,8 +680,21 @@ func (d *Doc) ReadMedia(partID, rID string) ([]byte, string, error) {
 			return nil, "", invalidf("relationship %s of %s has no target part", rID, part)
 		}
 		ct := d.pkg.ContentType(t)
-		if !strings.HasPrefix(ct, "image/") {
-			return nil, "", unsupportedf("%s is %q, not an image", t, ct)
+		switch relKind(rl.Type) {
+		case "video", "audio", "media":
+			// the file of an embedded video or audio (ADR-0086), up to the size a presentation may have
+			if sz, ok := d.pkg.PartSize(t); ok && sz > maxDeckBytes {
+				return nil, "", tooLargef("%s is %d bytes (limit %d)", t, sz, maxDeckBytes)
+			}
+			if !strings.HasPrefix(ct, "video/") && !strings.HasPrefix(ct, "audio/") {
+				if mi, ok := mediaTypes[strings.ToLower(strings.TrimPrefix(path.Ext(t), "."))]; ok {
+					ct = mi.ct
+				}
+			}
+		default:
+			if !strings.HasPrefix(ct, "image/") {
+				return nil, "", unsupportedf("%s is %q, not an image or a media file", t, ct)
+			}
 		}
 		b, err := d.pkg.ReadPart(t)
 		if err != nil {
