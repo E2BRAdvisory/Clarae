@@ -215,6 +215,37 @@ Solo desktop (ADR-0064); la struttura è in [desktop-web-sync.md](desktop-web-sy
 - **Dipendenze:** `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links` (workbench) e `github.com/creack/pty` (desktop), tutte MIT; l'attribuzione è nel `README.md`.
 - **Prova a mano:** [qa/m23-terminale.md](qa/m23-terminale.md). Per vedere la finestra separata serve `task run-desktop` (il mock di Playwright la simula).
 
+## Server MCP per agenti (M38)
+
+Solo desktop (ADR-0079); la struttura è in [desktop-web-sync.md](desktop-web-sync.md) e la guida per gli utenti è [agenti-mcp.md](user-guide/agenti-mcp.md).
+
+- **Test:** `cd apps/desktop && go test -race ./internal/mcpserver/... ./internal/app/...` (i test dei tool usano un trasporto in memoria su un vault finto; `http_test.go` prova il listener). Frontend: `yarn workspace @clarae/workbench exec vitest run src/settings`; Playwright sul mock dei binding: `apps/desktop/frontend/e2e/mcp-agents.spec.ts` (`task e2e`). Nel workbench web la voce `mcp-server` del registro è `exception`.
+- **Provarlo a mano:** `task run-desktop` (vault demo, nessun cloud). Nelle impostazioni, _Agenti (MCP)_: spuntare il vault demo e accendere il server (porta 2309). Poi, da un terminale:
+
+  ```sh
+  claude mcp add --transport http clarae http://127.0.0.1:2309/mcp
+  ```
+
+- **A mano con `curl`** (Streamable HTTP: il corpo è JSON-RPC, l'`Accept` deve nominare entrambi i tipi; la risposta di `initialize` porta l'intestazione `Mcp-Session-Id`, da rimandare nelle chiamate successive):
+
+  ```sh
+  curl -si http://127.0.0.1:2309/mcp \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+  # copiare il valore di Mcp-Session-Id
+  SID=<valore>
+  curl -s http://127.0.0.1:2309/mcp -H "Mcp-Session-Id: $SID" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+  curl -s http://127.0.0.1:2309/mcp -H "Mcp-Session-Id: $SID" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_vaults","arguments":{}}}'
+  curl -s -X DELETE http://127.0.0.1:2309/mcp -H "Mcp-Session-Id: $SID"
+  ```
+
+  Con `-H 'Origin: https://example.com'` il server risponde 403 (le richieste delle pagine web sono rifiutate); `tools/list` con la sola lettura accesa non elenca i tool di scrittura. Il server parla i protocolli con sessione (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05).
+
+- **Dipendenza:** `github.com/modelcontextprotocol/go-sdk` (solo nel modulo desktop, assente dal core WebAssembly). Il tag di build `mcp` di Wails (server di debug su :9099) è un'altra cosa e resta vietato nei binari di rilascio.
+- **Prova a mano con gli agenti reali:** [qa/m38-mcp.md](qa/m38-mcp.md).
+
 ## Flag e chiavi del Config Profile
 
 `api/config-profile.schema.json` è l'unica fonte delle chiavi del Config Profile: ogni flag `features.*` ha `type`, `default` e `description`, e le altre chiavi un `default` se il prodotto ne ha uno. `task gen` (`task gen-features`, `go run ./features/gen` in `shared/go`) ne genera:

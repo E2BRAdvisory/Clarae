@@ -14,6 +14,7 @@ Clarae notanda è un'app per appunti e conoscenza personale che funziona **offli
 | [Documenti d'ufficio](documenti-ufficio.md)                     | Fogli di calcolo (`.xlsx`), documenti (`.docx`), presentazioni (`.pptx`), disegni tecnici (`.dxf`): modifica, sola lettura, esportazioni. |
 | [Applicazioni](applicazioni.md)                                 | Pagine web registrate nel vault (file `.webapp`) che si aprono in una scheda.                                                             |
 | [Terminale](terminale.md)                                       | Shell nel pannello e in una finestra separata, **avvertenze di sicurezza**, vault in sola lettura.                                        |
+| [Agenti AI e MCP](agenti-mcp.md)                                | Far lavorare Claude Code, Codex, opencode o pi sui vault tramite MCP, **avvertenze di sicurezza**, vault consentiti, sola lettura.        |
 | [Sincronizzazione e cloud](sync-cloud.md)                       | Collegarsi al server, sincronizzare, conflitti, più dispositivi.                                                                          |
 | [Vault privati e condivisi](vault-privati-condivisi.md)         | Che cosa cambia, **che cosa significa E2EE**, passphrase e chiave di recupero.                                                            |
 | [Condivisione e gruppi](condivisione-gruppi.md)                 | Inviti, permessi, mount, gruppi.                                                                                                          |

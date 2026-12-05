@@ -120,6 +120,14 @@ Alcuni parametri si cambiano dalla console admin (**Limiti**) o dalla tabella `s
 
 La quota predefinita e le soglie di avviso/critica (`warn_percent`, `critical_percent`) si impostano nella stessa pagina **Limiti**.
 
+## Client desktop: server MCP locale
+
+Il client desktop può aprire **una porta locale** per gli agenti AI (Claude Code, Codex, opencode e simili), ma solo se l'utente la accende nelle impostazioni (sezione _Agenti (MCP)_, ADR-0079). Non è una configurazione del servizio cloud e non richiede variabili d'ambiente.
+
+- **Di default è spenta**, ascolta solo su `127.0.0.1` (porta predefinita 2309, scelta dall'utente) e non ha autenticazione: ogni programma dell'utente su quel computer può leggere e modificare i vault che l'utente ha consentito. Non attraversa la rete e non passa dal cloud.
+- **Per vietarla** impostate il flag `features.mcp_server` a `false` nel profilo globale o in quello di un gruppo, per esempio `{"features": {"mcp_server": false}}`. Il client non apre mai la porta, ferma quella già aperta quando riceve il profilo e la sezione delle impostazioni mostra «L'amministratore ha spento il server MCP.». Il flag non ha effetto sul workbench web, che non ha il server.
+- Il flag è nella tabella delle [chiavi del profilo](profili-quote-audit.md); la guida per gli utenti è [Agenti AI e MCP](../user-guide/agenti-mcp.md).
+
 ## Esempi
 
 Sviluppo (`deploy/docker/cloud.dev.env`) e Kubernetes (`deploy/helm/clarae/values.yaml`, sezioni `config:` per le variabili non segrete e `secret:` per `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `KC_ADMIN_CLIENT_SECRET`).

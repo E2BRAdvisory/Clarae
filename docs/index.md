@@ -42,6 +42,7 @@ Indice della guida: [user-guide/README.md](user-guide/README.md).
 - [Documenti d'ufficio](user-guide/documenti-ufficio.md): fogli di calcolo (`.xlsx`), documenti (`.docx`), presentazioni (`.pptx`) e disegni tecnici (`.dxf`).
 - [Applicazioni](user-guide/applicazioni.md): pagine web registrate nel vault e aperte in una scheda.
 - [Terminale](user-guide/terminale.md): il terminale integrato del client desktop.
+- [Agenti AI e MCP](user-guide/agenti-mcp.md): il server MCP locale per Claude Code, Codex, opencode e pi.
 - [Sincronizzazione e cloud](user-guide/sync-cloud.md): collegare il cloud e sincronizzare i vault.
 - [Vault privati e condivisi](user-guide/vault-privati-condivisi.md): cifratura end-to-end, passphrase e recovery key.
 - [Condivisione e gruppi](user-guide/condivisione-gruppi.md): condividere vault, cartelle e documenti.
@@ -86,6 +87,7 @@ L'elenco completo, con lo stato di ogni decisione, è in [adr/README.md](adr/REA
 - [ADR-0052](adr/0052-rebrand-clarae-notanda.md): il nome «Clarae notanda».
 - [ADR-0064](adr/0064-terminale-integrato-e-finestra-separata.md): terminale integrato.
 - [ADR-0065](adr/0065-presenza-in-tempo-reale.md): presenza in tempo reale sui vault condivisi.
+- [ADR-0079](adr/0079-server-mcp-integrato.md): server MCP integrato nel client desktop.
 
 ## Sicurezza
 
@@ -116,6 +118,7 @@ Checklist e runbook di verifica per milestone:
 - [M22 — Nomi dei file senza estensione e applicazioni su Windows e Linux](qa/m22-nomi-file-e-applicazioni.md)
 - [M23 — Terminale integrato e finestra separata](qa/m23-terminale.md)
 - [M25 — Presenza in tempo reale](qa/m25-presenza.md)
+- [M38 — Server MCP per agenti esterni](qa/m38-mcp.md)
 
 Benchmark:
 

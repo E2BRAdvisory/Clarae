@@ -6,6 +6,44 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+Server MCP per agenti esterni (M38, ADR-0079, proposta), solo client desktop: Claude Code, Codex, opencode, pi e simili lavorano sui vostri vault tramite il Model Context Protocol, con le stesse regole dell'interfaccia. Il server è **spento di default**: lo si accende nelle impostazioni, sezione _Agenti (MCP)_.
+
+### Novità
+
+- **Server MCP locale** (Streamable HTTP su `http://127.0.0.1:2309/mcp`, porta configurabile da 1024 a 65535). Un agente elenca i vault consentiti, ne sceglie uno per sessione e lo esplora (`list_tree`, `list_files`, `stat`, `read_file`, `search`, `get_links`, `list_templates`) e lo modifica (`create_folder`, `create_file`, `write_file`, `rename`, `move`, `delete`). `write_file` richiede l'hash letto da `read_file` (altrimenti `conflict`), `rename` e `move` riscrivono i link, `delete` manda nel cestino. `.clarae/` e `.trash/` sono esclusi.
+- **Sezione «Agenti (MCP)» delle impostazioni**: interruttore, porta, stato (con il numero di agenti collegati e l'errore se la porta è occupata), **sola lettura**, vault consentiti e snippet di configurazione con «Copia» per Claude Code, Codex, opencode, pi e per i client solo stdio (`mcp-remote`).
+- **Rinomine e cancellazioni degli agenti seguite dall'interfaccia**: schede aperte, segnalibri e icone seguono il nuovo percorso (o si chiudono, se il file è stato cancellato) senza riaprire il vault.
+- **Vault condivisi tra interfaccia e agenti**: cambiare vault nell'interfaccia non chiude un vault che un agente sta usando, e viceversa.
+
+### Compatibilità
+
+- Nessun cambiamento del database locale, del protocollo di sincronizzazione né delle API del cloud.
+- Nuovo flag del Config Profile `features.mcp_server` (default `true`): spento, il client non apre mai la porta e la sezione delle impostazioni è bloccata. Anche con il flag acceso il server resta spento finché l'utente non lo accende.
+- **Sicurezza:** il server non ha autenticazione. Finché è acceso, qualsiasi programma locale dell'utente può leggere e modificare i vault consentiti; ascolta solo su `127.0.0.1` e rifiuta le richieste con un'intestazione `Origin` (le pagine web) e con un `Host` non locale.
+
+### Client desktop e workbench
+
+- Solo desktop: il workbench web non ha la funzione (capability `mcpServer`, eccezione di parità, voce `mcp-server`).
+
+### Contratti
+
+- Nuovo servizio dei binding `MCPAPI` (`Status`) ed evento `mcp:status`; `AppSettings.mcp` (`enabled`, `port`, `readOnly`, `vaults`); eventi `vault:paths-renamed` e `vault:path-removed` per le modifiche fatte dagli agenti; codici `mcp-port-in-use`, `mcp-listen-failed`, `mcp-disabled`, `mcp-invalid-port`, `mcp-invalid-vault`, `mcp-unavailable`.
+- Nessuna modifica di `api/openapi.yaml`. Nuova dipendenza Go `github.com/modelcontextprotocol/go-sdk` nel solo modulo desktop.
+
+### Documentazione
+
+- ADR-0079 (proposta), sezione M38 della roadmap, guida utente [Agenti AI e MCP](docs/user-guide/agenti-mcp.md), nota nella guida dell'amministratore, note di architettura in `docs/desktop-web-sync.md` e `docs/dev-setup.md` e matrice di prova [m38-mcp](docs/qa/m38-mcp.md).
+
+### Limiti noti
+
+- **Nessuna autenticazione** (decisione dell'owner, ADR-0079): ogni programma locale può usare il server mentre è acceso.
+- Il tempo massimo di una chiamata (2 minuti) è solo indicativo: i binding non interrompono un'operazione già avviata.
+- Se un agente rinomina, sposta o cancella un file aperto in una scheda con modifiche non salvate, l'editor può riscriverlo con il vecchio percorso: non gestito.
+- Le viste di ricerca, tag e backlink si aggiornano per le nuove note `.md` create da un agente, ma non per i file di altro tipo (fogli, documenti, presentazioni e altri) fino alla modifica successiva.
+- Gli snippet di opencode: `opencode mcp add` può essere interattivo in alcune versioni e le più recenti annidano la configurazione sotto `mcp` → `servers`.
+- I vault condivisi (mount) aperti da un agente si aprono senza rete; l'elenco dei vault consentiti non distingue i vault privati (quelli tra i recenti compaiono come locali).
+- Le prove manuali con gli agenti reali ([m38-mcp](docs/qa/m38-mcp.md)) restano da fare.
+
 ## [2.3.0] - 2026-12-04
 
 Suite documenti (M36, ADR-0074…0078), desktop e workbench web: fogli di calcolo `.xlsx`, documenti `.docx`, presentazioni `.pptx` e disegni tecnici `.dxf` si aprono e si modificano in una scheda, come file ordinari del vault. I flag `sheets`, `documents`, `decks` e `cad` sono **accesi di default**; un profilo di configurazione può spegnerli, e il file si apre allora con l'app di sistema o si scarica. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.3.0 lavorano con client e cloud 2.2.x, 2.1.x e 2.0.x. Decisioni: [ADR-0074](docs/adr/0074-suite-documenti.md), [ADR-0075](docs/adr/0075-foglio-di-calcolo-xlsx.md), [ADR-0076](docs/adr/0076-documento-docx.md), [ADR-0077](docs/adr/0077-presentazione-pptx.md) e [ADR-0078](docs/adr/0078-disegno-tecnico-dxf.md), **proposte**, da recepire in `Specifications.md` dall'owner.
