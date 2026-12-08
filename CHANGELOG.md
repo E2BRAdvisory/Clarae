@@ -6,6 +6,24 @@ Nelle sezioni fino alla 1.1.0 i comandi sono citati come `make <target>`: da pri
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-08
+
+Icone nella barra del disegno tecnico e puntamento delle celle mentre si scrive una formula nel foglio. Nessun cambiamento del database, del protocollo di sincronizzazione né delle API del cloud: client e cloud 2.4.3 lavorano con client e cloud 2.4.2, 2.4.1, 2.4.0, 2.3.x, 2.2.x, 2.1.x e 2.0.x.
+
+### Modifiche
+
+- **Disegno tecnico: strumenti come icone.** I circa cinquanta pulsanti testuali della barra (disegno, quote, blocchi, modifica, misura, zoom, finestra MVIEW) e i pulsanti «Nuovo layer» ed «Elimina inutilizzati» del pannello dei layer sono icone disegnate nello stile two tone dell'applicazione ([ADR-0088](docs/adr/0088-icone-cad-disegnate.md), **proposta**, eccezione a D-01 limitata al CAD, da recepire in `Specifications.md` dall'owner). Il nome accessibile resta quello di prima e il tooltip mostra nome e alias della riga di comando (es. «Linea (L)»); la barra sta su una o due righe.
+- **Foglio: puntamento delle celle mentre si scrive una formula**, come nella suite di riferimento. Dopo `=`, un operatore, una parentesi aperta o un separatore, un clic su una cella ne inserisce il riferimento, un trascinamento o Maiusc+clic un intervallo; nella cella in modifica le frecce spostano il riferimento e Maiusc+freccia lo allarga. Un nuovo clic sostituisce il riferimento appena puntato, la digitazione lo chiude; le celle puntate sono evidenziate con un bordo tratteggiato. Dopo un valore clic e frecce si comportano come prima.
+- **Foglio: il pulsante _fx_** a sinistra della barra della formula apre l'elenco delle funzioni disponibili (Maiusc+F3); la funzione scelta entra nella formula dove si trova il cursore, senza chiudere la modifica.
+
+### Contratti
+
+- `api/openapi.yaml`: `info.version` a 2.4.3 (stub rigenerati); nessuna operazione nuova né cambiata.
+
+### Verificato
+
+Test del disegno tecnico (316) e del foglio (329) verdi, compresi i nuovi; typecheck, eslint e prettier puliti. `task ci` **non è uscito verde** sull'albero del rilascio: due giri completi (18–35 minuti su una macchina carica) sono falliti ognuno su test diversi e lontani dalle modifiche (la conformance del corpus in timeout dopo 600 s, due test di `DeckView`, `TestMoveThrottleLatestWinsAndNoDuplicates` della presenza); rilanciati da soli passano tutti (364 test TS, 5 giri su 5 del test Go). Il tag è stato creato su decisione dell'owner. Restano da fare gli e2e Playwright (`task e2e`, `e2e:workbench-ui`) e la prova a vista delle icone e del puntamento nell'app.
+
 ## [2.4.2] - 2026-12-06
 
 Parità della suite documenti con la suite di riferimento, ondate 1, 2 e 3 (M40…M52, [ADR-0080](docs/adr/0080-parita-suite-di-riferimento.md) e [ADR-0081](docs/adr/0081-grafici-e-sparkline.md)…[0087](docs/adr/0087-master-e-layout-modificabili.md), tutte **proposte**, da recepire in `Specifications.md` dall'owner): i quattro editor d'ufficio (foglio, documento, presentazione, disegno tecnico) guadagnano le funzioni più usate, su desktop e workbench web con la stessa interfaccia. L'ondata 1 (M40…M44) porta formattazione, trova e sostituisci, filtri, stili, tabelle, forme e comandi di modifica del CAD; l'ondata 2 (M45) porta nomi, convalida e formattazione condizionale del foglio, commenti, revisioni e note del documento, commenti e temi della presentazione, tratteggi, quote, blocchi e serie del CAD; l'ondata 3 (M46…M52) porta i grafici (foglio e presentazione) e le sparkline in lettura, le tabelle pivot, l'impaginazione reale del documento con sezioni e «Imposta pagina», i layout, i viewport e la stampa in scala del disegno tecnico, i vincoli parametrici del CAD, i video e i suoni nelle presentazioni, e il master e i layout modificabili. I file restano `.xlsx`, `.docx`, `.pptx` e `.dxf` ordinari e ciò che l'editor non modella si conserva come prima. Restano fuori `GROUPBY` e `PIVOTBY`, il raggruppamento delle date nelle pivot e la creazione delle sparkline.
