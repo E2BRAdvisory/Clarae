@@ -36,7 +36,10 @@
 .cad-icon-btn {
   display: inline-flex;
   align-items: center;
-  padding: 3px 5px;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
 }
 .cad-tool:hover:not(:disabled),
 .cad-toggle:hover:not(:disabled),
@@ -44,6 +47,7 @@
   background: var(--bg-hover);
 }
 .cad-tool.active,
+.cad-icon-btn.active,
 .cad-toggle[aria-pressed='true'],
 .cad-icon-btn[aria-pressed='true'] {
   background: var(--bg-active);

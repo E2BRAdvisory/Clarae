@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { CadModel } from '../app/api';
 import { Icon } from '../shell/icons';
+import { CadIcon } from './CadIcon';
 import { TextField } from './CadFields';
 import { formatNum } from './geometry';
 import { HatchEditor, type HatchValues } from './HatchPanel';
@@ -150,16 +151,26 @@ export function LayerPanel({
     <aside className="cad-panel" aria-label={t('office.cad.layers')} data-testid="cad-layers">
       <h3>{t('office.cad.layers')}</h3>
       <div className="cad-panel-actions">
-        <button className="cad-small-btn" disabled={readOnly} onClick={() => setAdding((v) => !v)}>
-          {t('office.cad.layerNew')}
+        <button
+          type="button"
+          className="cad-icon-btn"
+          aria-label={t('office.cad.layerNew')}
+          title={t('office.cad.layerNew')}
+          aria-pressed={adding}
+          disabled={readOnly}
+          onClick={() => setAdding((v) => !v)}
+        >
+          <CadIcon name="layerNew" />
         </button>
         <button
-          className="cad-small-btn"
+          type="button"
+          className="cad-icon-btn"
+          aria-label={t('office.cad.layerPurge')}
+          title={t('office.cad.layerPurge') + ' — ' + t('office.cad.layerPurgeHint')}
           disabled={readOnly}
-          title={t('office.cad.layerPurgeHint')}
           onClick={() => onOp({ action: 'purge' })}
         >
-          {t('office.cad.layerPurge')}
+          <CadIcon name="layerPurge" />
         </button>
       </div>
       {adding && (

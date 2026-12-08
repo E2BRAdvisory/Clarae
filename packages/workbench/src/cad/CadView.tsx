@@ -48,6 +48,7 @@ import {
 } from './layout';
 import type { ConstrainRequest, ConstraintToolName } from './toolsConstraint';
 import { Icon } from '../shell/icons';
+import { CadIcon, type CadIconName } from './CadIcon';
 import { infoOf, useSync } from '../state/sync';
 import { dialog } from '../ui/dialogs';
 import { errorCodeOf, errorMessage } from '../util/errors';
@@ -97,7 +98,7 @@ const MAX_LOG = 80;
 const DESCRIBE_MAX = 300;
 
 /** The tools of the toolbar in groups, with the alias that starts them at the command line. */
-const TOOLBAR: { group: string; tools: { tool: ToolName; alias: string }[] }[] = [
+const TOOLBAR: { group: string; tools: { tool: ToolName & CadIconName; alias: string }[] }[] = [
   {
     group: 'draw',
     tools: [
@@ -2322,7 +2323,7 @@ function CadEditor({ vaultId, path, cs, session, memo }: EditorProps) {
             {tools.map(({ tool: n, alias }) => (
               <ToolButton
                 key={n}
-                className={'cad-tool' + (toolActive(n) ? ' active' : '')}
+                className={'cad-icon-btn' + (toolActive(n) ? ' active' : '')}
                 keepSelection={false}
                 label={t(`office.cad.tool.${n}`)}
                 title={`${t(`office.cad.tool.${n}`)} (${alias})`}
@@ -2330,7 +2331,7 @@ function CadEditor({ vaultId, path, cs, session, memo }: EditorProps) {
                 disabled={unsupported && !READ_ONLY_TOOLS.has(n)}
                 onClick={() => (toolActive(n) ? setTool(null) : startTool(n))}
               >
-                {t(`office.cad.tool.${n}`)}
+                <CadIcon name={n} />
               </ToolButton>
             ))}
             {group === 'dimension' && dimStyles.length > 0 && (
@@ -2382,22 +2383,22 @@ function CadEditor({ vaultId, path, cs, session, memo }: EditorProps) {
           <Icon name="fit" size={16} />
         </ToolButton>
         <ToolButton
-          className="cad-tool"
+          className="cad-icon-btn"
           keepSelection={false}
           label={t('office.cad.zoomWindow')}
           title={t('office.cad.zoomWindow') + ' (ZOOM W)'}
           onClick={() => startTool('zoom', 'window')}
         >
-          {t('office.cad.zoomWindow')}
+          <CadIcon name="zoomWindow" />
         </ToolButton>
         <ToolButton
-          className="cad-tool"
+          className="cad-icon-btn"
           keepSelection={false}
           label={t('office.cad.zoomPrevious')}
           title={t('office.cad.zoomPrevious') + ' (ZOOM P)'}
           onClick={() => runAction('zoomPrevious')}
         >
-          {t('office.cad.zoomPrevious')}
+          <CadIcon name="zoomPrevious" />
         </ToolButton>
         <ToolSeparator className="cad-sep" />
         <ToolButton
@@ -2440,7 +2441,7 @@ function CadEditor({ vaultId, path, cs, session, memo }: EditorProps) {
         <ToolSeparator className="cad-sep" />
         {inLayout && (
           <ToolButton
-            className={'cad-tool' + (toolActive('mview') ? ' active' : '')}
+            className={'cad-icon-btn' + (toolActive('mview') ? ' active' : '')}
             keepSelection={false}
             label={t('office.cad.tool.mview')}
             title={`${t('office.cad.tool.mview')} (MV)`}
@@ -2448,7 +2449,7 @@ function CadEditor({ vaultId, path, cs, session, memo }: EditorProps) {
             disabled={readOnly}
             onClick={() => (toolActive('mview') ? setTool(null) : startTool('mview'))}
           >
-            {t('office.cad.tool.mview')}
+            <CadIcon name="mview" />
           </ToolButton>
         )}
         <ToolButton

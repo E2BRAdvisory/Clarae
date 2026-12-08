@@ -146,6 +146,24 @@ afterEach(() => {
 });
 
 describe('CadView', () => {
+  it('shows the tools as icons, named by the tool and titled with its alias', async () => {
+    await setup();
+    engine();
+    await mount();
+    const bar = screen.getByRole('toolbar', { name: 'Drawing tools' });
+    const line = within(bar).getByRole('button', { name: 'Line' });
+    expect(line).toHaveTextContent('');
+    expect(line).toHaveAttribute('title', 'Line (L)');
+    expect(line.querySelector('svg[data-glyph="line"]')).not.toBeNull();
+    for (const b of within(bar).getAllByRole('button')) {
+      expect(b.querySelector('svg'), b.getAttribute('aria-label') ?? '').not.toBeNull();
+    }
+    const layers = screen.getByTestId('cad-layers');
+    expect(
+      within(layers).getByRole('button', { name: 'New layer' }).querySelector('svg'),
+    ).not.toBeNull();
+  });
+
   it('opens the text of the file, asks the engine for the viewport and lists the layers', async () => {
     await setup();
     const e = engine();
