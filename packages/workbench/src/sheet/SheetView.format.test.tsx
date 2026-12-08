@@ -859,6 +859,58 @@ describe('Insert Function and the help on the arguments', () => {
     );
   });
 
+  it('opens the list of the functions from the fx button, keeping the formula being typed', async () => {
+    stubCanvas();
+    const e = engine();
+    e.spies.functions.mockResolvedValue(catalog);
+    const { grid } = await open();
+    fireEvent.keyDown(grid, { key: '=' });
+    const editor = await screen.findByLabelText<HTMLInputElement>('Edit cell A1');
+    fireEvent.change(editor, { target: { value: '=1+' } });
+    const fx = screen.getByRole('button', { name: 'Function list' });
+    // pressing it does not take the focus from the cell (the edit goes on)
+    expect(fireEvent.mouseDown(fx)).toBe(false);
+    fireEvent.click(fx);
+    const dlg = await screen.findByTestId('sheet-function-dialog');
+    await within(dlg).findByRole('option', { name: 'SUM' });
+    fireEvent.doubleClick(within(dlg).getByRole('option', { name: 'SUM' }));
+    await waitFor(() => expect(screen.getByLabelText('Edit cell A1')).toHaveValue('=1+SUM('));
+    expect(e.applied()).toHaveLength(0);
+  });
+
+  it('points at cells while a formula is typed: arrows, Shift for a range, a click and a drag', async () => {
+    stubCanvas();
+    const e = engine();
+    const { grid } = await open();
+    fireEvent.keyDown(grid, { key: '=' });
+    const editor = await screen.findByLabelText<HTMLInputElement>('Edit cell A1');
+    await waitFor(() => expect(editor).toHaveFocus());
+    fireEvent.keyDown(editor, { key: 'ArrowDown' });
+    expect(editor).toHaveValue('=A2');
+    fireEvent.keyDown(editor, { key: 'ArrowDown' });
+    expect(editor).toHaveValue('=A3');
+    fireEvent.keyDown(editor, { key: 'ArrowRight', shiftKey: true });
+    expect(editor).toHaveValue('=A3:B3');
+    // typing ends the pointing; after an operator a click points again
+    fireEvent.change(editor, { target: { value: '=A3:B3+' } });
+    fireEvent.mouseDown(grid, at(0, 2));
+    expect(editor).toHaveValue('=A3:B3+C1');
+    fireEvent.mouseMove(window, at(1, 3));
+    fireEvent.mouseUp(window);
+    expect(editor).toHaveValue('=A3:B3+C1:D2');
+    // the selection stayed on the cell being edited
+    expect(refBox().value).toBe('A1');
+    // after a value an arrow is not a reference: it ends nothing, and Enter commits the formula
+    fireEvent.change(editor, { target: { value: '=A3:B3+C1:D2*2' } });
+    fireEvent.keyDown(editor, { key: 'ArrowLeft' });
+    expect(editor).toHaveValue('=A3:B3+C1:D2*2');
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    await waitFor(() => expect(e.applied()).toHaveLength(1));
+    expect(e.applied()[0]).toEqual([
+      { op: 'setCell', sheet: 'Sheet1', row: 0, col: 0, value: '=A3:B3+C1:D2*2' },
+    ]);
+  });
+
   it('puts the function into the formula being typed, where the caret is', async () => {
     stubCanvas();
     const e = engine();

@@ -1978,6 +1978,7 @@
       "redo": "Ripeti",
       "reference": "Riferimento della cella",
       "formulaBar": "Barra della formula",
+      "functionList": "Elenco delle funzioni",
       "cellEditor": "Modifica la cella {{ref}}",
       "sheets": "Fogli",
       "addSheet": "Aggiungi foglio",

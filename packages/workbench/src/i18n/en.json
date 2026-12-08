@@ -1978,6 +1978,7 @@
       "redo": "Redo",
       "reference": "Cell reference",
       "formulaBar": "Formula bar",
+      "functionList": "Function list",
       "cellEditor": "Edit cell {{ref}}",
       "sheets": "Sheets",
       "addSheet": "Add sheet",

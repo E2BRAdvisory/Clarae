@@ -73,6 +73,8 @@ export interface PaintInput {
   marching?: Rect | null;
   /** The rectangle the fill handle is being dragged over. */
   fillPreview?: Rect | null;
+  /** The cells pointed at while a formula is typed (their reference goes into it). */
+  pointing?: Rect | null;
   /** The cells circled as invalid data ("circle invalid data"). */
   circles?: readonly { r: number; c: number }[];
   /** The sparklines of the sheet, drawn in their cells (ADR-0081). */
@@ -704,6 +706,16 @@ class Painter {
       ctx.beginPath();
       ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2 - 1, b.h / 2 - 1, 0, 0, Math.PI * 2);
       ctx.stroke();
+    }
+    if (p.pointing) {
+      const b = this.rectOnScreen(p.pointing, rowParts, colParts);
+      if (b) {
+        ctx.strokeStyle = p.theme.accent;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]);
+        ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+        ctx.setLineDash([]);
+      }
     }
     for (const rect of [p.marching, p.fillPreview]) {
       if (!rect) continue;

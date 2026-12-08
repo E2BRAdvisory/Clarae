@@ -273,6 +273,47 @@ interface Edit {
   initial: string;
 }
 
+interface Cell {
+  r: number;
+  c: number;
+}
+
+/** A reference put into the formula by pointing: where it sits in the text and the cells it names. */
+interface Pointing {
+  start: number;
+  end: number;
+  anchor: Cell;
+  focus: Cell;
+}
+
+const spanRect = (a: Cell, b: Cell): Rect => ({
+  r1: Math.min(a.r, b.r),
+  c1: Math.min(a.c, b.c),
+  r2: Math.max(a.r, b.r),
+  c2: Math.max(a.c, b.c),
+});
+
+/** What comes before a reference in a formula: after it, a click or an arrow points at a cell. */
+const POINT_AFTER = /[=(,;+\-*/^&<>:]$/;
+
+/**
+ * Whether the caret of a formula being typed is where a reference can go: right after an operator, an
+ * opening parenthesis or a separator, or at the end of the reference being pointed (it is replaced).
+ */
+export function canPoint(value: string, caret: number, pointing: Pointing | null): boolean {
+  if (!value.startsWith('=')) return false;
+  if (pointing && caret === pointing.end) return true;
+  return POINT_AFTER.test(value.slice(0, caret).trimEnd());
+}
+
+/** The text of a pointed reference: a cell, or a range from its top-left to its bottom-right corner. */
+export function pointedRef(a: Cell, b: Cell): string {
+  const r = spanRect(a, b);
+  return r.r1 === r.r2 && r.c1 === r.c2
+    ? refOf(r.r1, r.c1)
+    : refOf(r.r1, r.c1) + ':' + refOf(r.r2, r.c2);
+}
+
 type Dlg =
   | { kind: 'format' }
   | { kind: 'sort'; range: Rect; hasHeader: boolean }
@@ -394,6 +435,10 @@ function SheetGrid({
   const holdEdit = useRef(false);
   const insertFunctionRef = useRef<() => void>(() => undefined);
   const savedCaret = useRef<number | null>(null);
+  /** The reference being pointed at while a formula is typed (clicks and arrows, as in Excel). */
+  const pointRef = useRef<Pointing | null>(null);
+  /** The field whose caret pendingCaret puts (the formula bar when the pointing started there). */
+  const pendingField = useRef<HTMLInputElement | null>(null);
 
   const used = sheets.find((s) => s.name === active);
   const extent = useMemo(
@@ -450,6 +495,7 @@ function SheetGrid({
           ? clipRef.current.rect
           : null,
       fillPreview: fillPreviewRef.current,
+      pointing: pointRef.current ? spanRect(pointRef.current.anchor, pointRef.current.focus) : null,
       circles: circlesRef.current,
       sparklines: sparkRef.current,
     });
@@ -926,6 +972,7 @@ function SheetGrid({
   }, [edit === null]);
 
   const endEdit = useCallback(() => {
+    pointRef.current = null;
     editRef.current = null;
     setEdit(null);
   }, []);
@@ -1004,8 +1051,75 @@ function SheetGrid({
     setEdit(next);
   };
 
+  /** The field of the edit that has the focus (the cell editor or the formula bar). */
+  const editField = (): HTMLInputElement | null => {
+    const a = document.activeElement;
+    if (a === barRef.current || a === editorRef.current) return a as HTMLInputElement;
+    return null;
+  };
+
+  /** Whether a click or an arrow now points at a cell instead of ending the edit or moving the caret. */
+  const pointable = (): boolean => {
+    const e = editRef.current;
+    const field = editField();
+    if (!e || !field || readOnly) return false;
+    const caret = field.selectionStart ?? e.value.length;
+    if (field.selectionEnd !== null && field.selectionEnd !== caret) return false;
+    return canPoint(e.value, caret, pointRef.current);
+  };
+
+  /** Puts the reference of the cells pointed at into the formula, in place of the one pointed before. */
+  const pointAt = (anchor: Cell, focus: Cell): void => {
+    const e = editRef.current;
+    const field = editField();
+    if (!e) return;
+    const p = pointRef.current;
+    const caret = field?.selectionStart ?? e.value.length;
+    const start = p ? p.start : caret;
+    const end = p ? p.end : caret;
+    const text = pointedRef(anchor, focus);
+    pointRef.current = { start, end: start + text.length, anchor, focus };
+    pendingField.current = field;
+    pendingCaret.current = start + text.length;
+    setDraft(e.value.slice(0, start) + text + e.value.slice(end));
+    ensureVisible(focus.r, focus.c);
+    schedulePaint();
+  };
+
+  /** Typing or moving the caret ends the pointing: the next reference goes where the caret is. */
+  const stopPointing = (): void => {
+    if (!pointRef.current) return;
+    pointRef.current = null;
+    schedulePaint();
+  };
+
+  const ARROWS: Record<string, [number, number]> = {
+    ArrowUp: [-1, 0],
+    ArrowDown: [1, 0],
+    ArrowLeft: [0, -1],
+    ArrowRight: [0, 1],
+  };
+
   const editorKeys = (ev: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (ev.nativeEvent.isComposing) return;
+    const arrow = ARROWS[ev.key];
+    // In the cell, an arrow after an operator points at a cell (Shift: a range), as in Excel.
+    if (
+      arrow &&
+      !ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      ev.currentTarget === editorRef.current &&
+      pointable()
+    ) {
+      ev.preventDefault();
+      const e = editRef.current!;
+      const p = pointRef.current;
+      const from = p ? p.focus : { r: e.r, c: e.c };
+      const to = step(from.r, from.c, arrow[0], arrow[1], geoRef.current.merges);
+      pointAt(ev.shiftKey && p ? p.anchor : to, to);
+      return;
+    }
     if (ev.key === 'F3' && ev.shiftKey) {
       // Insert Function while typing: the text field keeps its keys, so the registry's hotkey is blocked here
       ev.preventDefault();
@@ -1513,9 +1627,10 @@ function SheetGrid({
   useLayoutEffect(() => {
     const c = pendingCaret.current;
     if (c === null || !edit) return;
-    const el = editorRef.current ?? barRef.current;
+    const el = pendingField.current ?? editorRef.current ?? barRef.current;
     if (!el) return;
     pendingCaret.current = null;
+    pendingField.current = null;
     el.focus();
     el.setSelectionRange(c, c);
     setCaret(c);
@@ -1978,6 +2093,43 @@ function SheetGrid({
     if (e.button !== 0) return;
     const pt = local(e);
     if (!pt) return;
+    // While a formula is typed, a click on a cell (a drag: a range) puts its reference in the formula.
+    if (pointable()) {
+      const h0 = hitTest(pt.x, pt.y);
+      if (h0.kind === 'cell') {
+        e.preventDefault(); // the field keeps the focus, and the edit goes on
+        const at = (h: { r: number; c: number }): Cell => {
+          const m = geoRef.current.merges.at(h.r, h.c);
+          return m ? { r: m.r1, c: m.c1 } : { r: h.r, c: h.c };
+        };
+        const cell = at(h0);
+        const anchor = e.shiftKey && pointRef.current ? pointRef.current.anchor : cell;
+        pointAt(anchor, cell);
+        let last = cell;
+        const move = (ev: MouseEvent): void => {
+          const el = gridRef.current;
+          if (!el) return;
+          const p = local(ev);
+          const box2 = el.getBoundingClientRect();
+          const hh = hitTest(p?.x ?? ev.clientX - box2.left, p?.y ?? ev.clientY - box2.top);
+          if (hh.kind !== 'cell') return;
+          const next = at(hh);
+          if (next.r === last.r && next.c === last.c) return;
+          last = next;
+          pointAt(anchor, next);
+        };
+        const cleanup = (): void => {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', cleanup);
+          dragCleanup.current = null;
+        };
+        dragCleanup.current?.();
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', cleanup);
+        dragCleanup.current = cleanup;
+        return;
+      }
+    }
     setMenu(null);
     objects.deselect();
     const vb = viewBox();
@@ -2389,9 +2541,18 @@ function SheetGrid({
             <option key={(n.scope ?? '') + n.name} value={n.name} />
           ))}
         </datalist>
-        <span className="sheet-fx" aria-hidden="true">
+        <button
+          type="button"
+          className="sheet-fx"
+          aria-label={t('office.sheet.functionList')}
+          title={t('office.sheet.functionList') + ' (Shift+F3)'}
+          disabled={readOnly}
+          // the field being edited keeps the focus (and its caret: the function goes there)
+          onMouseDown={(ev) => ev.preventDefault()}
+          onClick={() => insertFunctionRef.current()}
+        >
           fx
-        </span>
+        </button>
         <input
           ref={barRef}
           className="sheet-formula"
@@ -2404,10 +2565,15 @@ function SheetGrid({
             if (!readOnly && !editRef.current) void startEdit();
           }}
           onChange={(ev) => {
+            stopPointing();
             setDraft(ev.target.value);
             setCaret(ev.target.selectionStart ?? ev.target.value.length);
           }}
-          onSelect={(ev) => setCaret(ev.currentTarget.selectionStart ?? 0)}
+          onSelect={(ev) => {
+            const at = ev.currentTarget.selectionStart ?? 0;
+            if (pointRef.current && at !== pointRef.current.end) stopPointing();
+            setCaret(at);
+          }}
           onKeyDown={editorKeys}
           onBlur={(ev) => editorBlur(ev, 'cell')}
         />
@@ -2491,10 +2657,15 @@ function SheetGrid({
               height: box.h,
             }}
             onChange={(ev) => {
+              stopPointing();
               setDraft(ev.target.value);
               setCaret(ev.target.selectionStart ?? ev.target.value.length);
             }}
-            onSelect={(ev) => setCaret(ev.currentTarget.selectionStart ?? 0)}
+            onSelect={(ev) => {
+              const at = ev.currentTarget.selectionStart ?? 0;
+              if (pointRef.current && at !== pointRef.current.end) stopPointing();
+              setCaret(at);
+            }}
             onKeyDown={editorKeys}
             onBlur={(ev) => editorBlur(ev, 'bar')}
           />

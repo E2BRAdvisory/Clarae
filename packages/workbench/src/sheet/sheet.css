@@ -15,8 +15,25 @@
 }
 .sheet-toolbar .sheet-fx {
   color: var(--text-muted);
+  font: inherit;
   font-style: italic;
-  padding: 0 2px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.sheet-toolbar .sheet-fx:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.sheet-toolbar .sheet-fx:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.sheet-toolbar .sheet-fx:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .sheet-toolbar .sheet-formula {
   flex: 1;
